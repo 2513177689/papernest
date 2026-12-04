@@ -6,7 +6,9 @@ PaperNest 是在本机运行的个人论文发现与阅读工作台，提供方�
 
 Local-first paper discovery and reading workspace with personalized recommendations, AI summaries, PDF annotations, learning resources, and Zotero integration.
 
-当前版本：**v0.2.0 · 经典阅读排行榜**。主要界面为中文，适合个人研究与学习。无需模型密钥即可使用基础功能。
+当前分支为 **第二版开发**，最近发布标签是 **v0.2.0**。主要界面为中文，适合个人研究与学习。无需模型密钥即可使用基础功能。
+
+第二版加入连续 PDF 阅读、独立滚动侧栏、划词翻译、双向笔记、主动检索与订阅、每日清单、文献图谱与可编辑导图。安装、隔离测试和常驻部署方式见 [第二版运行与验收](docs/v2-运行与验收.md)。
 
 [安装](#安装与开发) · [使用指南](docs/usage.md) · [推荐机制](docs/recommendation.md) · [版本记录](CHANGELOG.md)
 
@@ -29,17 +31,18 @@ Local-first paper discovery and reading workspace with personalized recommendati
 | 模块 | 第一版内容 |
 | --- | --- |
 | 研究方向 | 多方向、研究描述、关键词、排除词、arXiv 分类、作者与会议偏好字段 |
-| 获取 | arXiv、OpenAlex 每日获取和手动搜索；DOI/Crossref 与 arXiv 链接导入；PDF 批量上传；BibTeX/RIS 导入 |
-| 推荐 | BM25、短语匹配、可选向量与 AI 摘要精筛、明确反馈、多样性重排；可查看被过滤候选 |
+| 获取 | arXiv、OpenAlex、会议论文集、社区和书目来源；跨源搜索与筛选；DOI、PDF 和 BibTeX/RIS 导入 |
+| 推荐 | 规则候选、可选向量和 AI 精筛、代表作拓展；按方向保存每日清单，支持本机首次打开与服务器定时 |
 | 经典 | 100 篇带教材/官方文档依据的基础及延伸阅读；方向榜、全部榜、百分制阅读优先分与 S/A/B/C 等级；每榜最多 100 篇 |
 | 论文库 | 收藏、阅读状态、专题集合、标签、标题/摘要/已提取正文/笔记搜索、PDF 离线保存 |
-| 阅读 | PDF.js 原文、缩放、目录、页内文本选择、搜索结果跳页、文字模式、进度恢复、选文翻译/解释、笔记和高亮 |
+| 阅读 | PDF.js 连续原文、独立滚动侧栏、目录与全文检索、原文位置恢复、划词翻译、高亮与双向笔记定位 |
 | AI | 简短概览、按需正文解读、当前页问答、前置知识整理；依据范围、模型和时间；按内容缓存 |
 | 模型 | DeepSeek、Kimi、OpenAI、Claude、Gemini、Qwen、豆包、GLM、MiniMax 和自定义兼容服务 |
 | 课程 | 免费课程资源库、研究方向/知识点匹配、学习状态与收藏、课程链接添加、B 站搜索入口 |
 | Zotero | 个人文献库连接、集合导入、文献保存、总结与笔记导出、可选 PDF 上传、ID/DOI 去重 |
 | 数据 | BibTeX/RIS 导出、Markdown 笔记导出、含 PDF 的 ZIP 备份与合并恢复（不含密钥） |
-| 运行 | 每日调度、启动补查、任务状态、失败提示、调用次数/token 限额、手填单价费用估算 |
+| 图谱与导图 | 以 OpenAlex 为来源的引用和主题图谱；可编辑、保留版本并能返回原文的思维导图 |
+| 运行 | 每日调度、任务状态、失败回退、调用和 token 限额、单价费用估算 |
 
 ## 运行条件与当前边界
 

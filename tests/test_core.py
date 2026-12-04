@@ -18,6 +18,13 @@ from backend.app import app
 @pytest.fixture
 def client():
     with TestClient(app) as c:
+        from backend import accounts
+        c.headers['X-PaperNest-Token']=c.get('/api/auth/session').json()['token']
+        credentials={'name':'fixture-owner','password':'disposable-test-pass'}
+        if accounts.claim_file.exists():
+            assert c.post('/api/auth/register',json=credentials|{'claim':accounts.claim_file.read_text()}).is_success
+        else:
+            assert c.post('/api/auth/login',json=credentials).is_success
         boot=c.get('/api/bootstrap').json()
         c.headers['X-PaperNest-Token']=boot['token']
         yield c

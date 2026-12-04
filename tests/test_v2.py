@@ -1,0 +1,195 @@
+"""Regression checks for the v2 contracts that connect the browser and storage."""
+import json
+import io
+import zipfile
+
+import pymupdf
+from tests.test_core import client
+
+from backend import ai, db, discovery, paper_search, research_tools, sources
+
+
+def article(client):
+    with pymupdf.open() as doc:
+        for index in range(2):
+            doc.new_page().insert_text((30,80), 'Fixture page %s: a unique grounded evidence passage from the paper.' % (index+1))
+        response=client.post('/api/import/pdf',files={'file':('evidence.pdf',doc.tobytes(),'application/pdf')})
+    assert response.status_code==200
+    return response.json()
+
+
+def test_note_segments_version_and_offset(client):
+    paper=article(client)
+    box={'x':.1,'y':.2,'w':.2,'h':.04}
+    body={'paper_id':paper['id'],'quote':'cross page quote','file_hash':paper['pdf_hash'],
+          'segments':[{'page':1,'rects':[box]},{'page':2,'rects':[box]}]}
+    result=client.post('/api/notes',json=body)
+    assert result.status_code==200
+    assert result.json()['page']==1 and result.json()['segments']==body['segments']
+    assert client.post('/api/notes',json=body|{'file_hash':'outdated'}).status_code==400
+    assert client.post('/api/notes',json=body|{'segments':[{'page':3,'rects':[]}]}).status_code==400
+    updated=client.patch('/api/papers/'+paper['id'],json={'read_page':2,'read_offset':.5})
+    assert updated.status_code==200
+    assert updated.json()['read_page']==2 and updated.json()['read_offset']==.5
+
+
+def test_search_results_isolation_and_subscription(client, monkeypatch):
+    async def provider(source,query,**kwargs):
+        record=sources.make_paper(title=query+' methods',abstract=query+' evidence',published='2025-04-15',
+                                  doi='10.5000/'+query.lower(),source=discovery.LABELS[source])
+        return [record],1,[]
+    monkeypatch.setattr(discovery,'fetch',provider)
+    first=client.post('/api/search',json={'query':'UniqueAlpha','sources':['arxiv','openalex']})
+    second=client.post('/api/search',json={'query':'UniqueBeta','sources':['arxiv']})
+    assert first.status_code==second.status_code==200
+    alpha,beta=first.json(),second.json()
+    assert alpha['id']!=beta['id'] and alpha['total']==beta['total']==1
+    assert alpha['papers'][0]['title']=='UniqueAlpha methods'
+    assert len(alpha['papers'][0]['sources'])==2
+    assert client.get('/api/search/'+alpha['id']).json()['papers'][0]['title']=='UniqueAlpha methods'
+    saved=client.post('/api/subscriptions',json={'search_id':alpha['id'],'enabled':True}).json()
+    assert saved['enabled'] and len(saved['seen'])==1 and not saved['added']
+
+
+def test_daily_saved_list_and_no_get_recompute(client, monkeypatch):
+    direction={'id':'daily-v2-fixture','name':'Evidence retrieval','keywords':['evidence retrieval'],
+               'description':'','sources':['arxiv'],'categories':[]}
+    db.put('directions',direction['id'],direction)
+    calls=[]
+    async def fetch(source, query, **opts):
+        calls.append(source)
+        return [sources.make_paper(id='daily-v2-entry',title='Evidence retrieval and reasoning',
+                                  abstract='Evidence retrieval answers factual questions.',
+                                  published=ai.today(),source='arXiv')],1,[]
+    monkeypatch.setattr(discovery,'fetch',fetch)
+    ensure=client.post('/api/daily/ensure',json={'direction_id':direction['id']})
+    assert ensure.status_code==200
+    import time
+    for _ in range(50):
+        state=client.get('/api/daily/status',params={'direction_id':direction['id']}).json()
+        if state['state']=='ready':
+            break
+        time.sleep(.03)
+    assert state['state']=='ready', state
+    assert len(calls)==1
+    def invalid(*args, **kwargs):
+        raise AssertionError('Daily GET must not rank the corpus.')
+    monkeypatch.setattr('backend.recommend.rank',invalid)
+    for _ in range(3):
+        assert client.get('/api/papers',params={'view':'today','direction_id':direction['id']}).json()[0]['id']=='daily-v2-entry'
+        assert client.post('/api/daily/ensure',json={'direction_id':direction['id']}).json()['state']=='ready'
+    assert len(calls)==1
+
+
+def test_daily_failure_keeps_the_last_published_list(client, monkeypatch):
+    from backend import daily_lists
+    from backend.app import new_job, run_job
+    import asyncio
+    direction={'id':'daily-fallback','name':'Vision','keywords':['vision'],'description':'','sources':['arxiv']}
+    db.put('directions',direction['id'],direction)
+    document=sources.make_paper(id='vision-existing',title='Vision evidence and methods',published=ai.today())
+    db.put('papers',document['id'],document)
+    old=daily_lists.publish(direction,ai.today(),daily_lists.configuration(direction),{document['id']},
+                          [{'source':'arxiv','ok':True}],[],set())
+    async def fail(*args,**kwargs):
+        raise ValueError('offline')
+    monkeypatch.setattr(discovery,'fetch',fail)
+    job=new_job('每日更新',direction['id'],force=True)
+    asyncio.run(run_job(job))
+    assert db.get('jobs',job['id'])['status']=='failed'
+    assert daily_lists.latest(direction)['id']==old['id']
+
+
+def test_mindmap_evidence_personal_edits_and_rerun(client, monkeypatch):
+    paper=article(client)
+    async def model(*args,**kwargs):
+        payload={'nodes':[{'id':'root','parent':None,'title':'Problem','page':1,'quote':'a unique grounded evidence passage'},
+                          {'id':'method','parent':'root','title':'Method','page':2,'quote':'invented evidence absent from this PDF'}]}
+        return {'text':json.dumps(payload),'model':'test','provider':'test'}
+    monkeypatch.setattr(ai,'generate',model)
+    url='/api/papers/'+paper['id']+'/mindmaps'
+    first=client.post(url,json={})
+    assert first.status_code==200
+    generated=first.json()
+    assert generated['nodes'][0]['evidence']['page']==1
+    assert generated['nodes'][1]['evidence'] is None
+    patch=url+'/'+generated['id']
+    root=generated['nodes'][0]['id']
+    changed=client.patch(patch,json={'revision':1,'operation':'edit','node_id':root,'title':'My explanation'})
+    assert changed.status_code==200 and changed.json()['nodes'][0]['original']['title']=='Problem'
+    stale=client.patch(patch,json={'revision':1,'operation':'edit','node_id':root,'title':'Stale window'})
+    assert stale.status_code==400
+    personal=client.patch(patch,json={'revision':2,'operation':'add','node_id':root,'title':'My extension'})
+    assert personal.status_code==200 and personal.json()['nodes'][-1]['kind']=='personal'
+    assert client.post(url,json={}).status_code==200
+    maps=client.get(url).json()
+    assert len(maps)>=2
+    old=next(m for m in maps if m['id']==generated['id'])
+    assert [n['title'] for n in old['nodes']]==['My explanation','Method','My extension']
+    saved=client.get('/api/backup')
+    with db.connect() as connection:
+        connection.execute('DELETE FROM mindmaps WHERE id=?',(generated['id'],))
+    assert client.post('/api/restore',files={'file':('backup.zip',saved.content,'application/zip')}).status_code==200
+    assert db.get('mindmaps',generated['id'])['nodes'][-1]['title']=='My extension'
+
+
+def test_graph_edges_and_cached_fallback(client, monkeypatch):
+    paper=sources.make_paper(id='graph-fixture',title='Evidence paper',openalex_id='W91234')
+    db.put('papers',paper['id'],paper)
+    def record(wid):
+        return {'id':'https://openalex.org/'+wid,'title':wid,'authorships':[]}
+    async def mock(path='',params=None):
+        if path:
+            return record('W91234')|{'referenced_works':['https://openalex.org/W91235'],
+                                       'related_works':['https://openalex.org/W91235']}
+        if params['filter'].startswith('cites:'):
+            return {'results':[record('W91236')],'meta':{'count':21}}
+        return {'results':[record('W91235')]}
+    monkeypatch.setattr(research_tools,'openalex',mock)
+    url='/api/papers/'+paper['id']+'/relations'
+    result=client.get(url)
+    assert result.status_code==200
+    graph=result.json()
+    assert graph['totals']['cited_by']==21
+    assert {(e['from'],e['to'],e['kind']) for e in graph['edges']}=={
+        ('W91234','W91235','references'),('W91236','W91234','cited_by'),('W91234','W91235','related')}
+    async def unavailable(*args,**kwargs):
+        raise ValueError('offline')
+    monkeypatch.setattr(research_tools,'openalex',unavailable)
+    assert client.get(url+'?refresh=true').json()['stale']
+
+
+def test_explicit_key_reveal_is_not_in_settings_or_backup(client, monkeypatch):
+    monkeypatch.setattr(ai,'public_url',lambda *args,**kwargs: None)
+    assert client.put('/api/providers/deepseek',json={'api_key':'fixture-secret-only'}).status_code==200
+    normal=client.get('/api/settings')
+    assert 'fixture-secret-only' not in normal.text
+    assert client.post('/api/providers/deepseek/reveal',headers={'X-PaperNest-Token':'bad'}).status_code==403
+    assert client.post('/api/providers/deepseek/reveal').json()['api_key']=='fixture-secret-only'
+    archive=zipfile.ZipFile(io.BytesIO(client.get('/api/backup').content))
+    raw=archive.read('papernest.sqlite3')
+    assert b'fixture-secret-only' not in raw and b'provider:deepseek' not in raw
+    assert client.put('/api/providers/deepseek',json={'clear_key':True}).status_code==200
+
+
+def test_model_list_gemini_filters_embedding_models(client, monkeypatch):
+    import httpx
+    saved=ai.provider('gemini').get('key')
+    monkeypatch.setattr(ai,'public_url',lambda *args,**kwargs:None)
+    original=httpx.AsyncClient
+    requests=[]
+    async def respond(request):
+        requests.append(request)
+        assert request.headers['x-goog-api-key']=='fixture-draft-key'
+        if request.url.params.get('pageToken')=='next':
+            return httpx.Response(200,json={'models':[{'name':'models/example-two','supportedGenerationMethods':['generateContent']}]})
+        return httpx.Response(200,json={'models':[
+            {'name':'models/example-one','supportedGenerationMethods':['generateContent']},
+            {'name':'models/example-embedding','supportedGenerationMethods':['embedContent']},
+        ],'nextPageToken':'next'})
+    monkeypatch.setattr(ai.httpx,'AsyncClient',lambda **kw:original(**kw,transport=httpx.MockTransport(respond)))
+    result=client.post('/api/providers/gemini/models',json={'api_key':'fixture-draft-key'})
+    assert result.status_code==200
+    assert [item['id'] for item in result.json()['models']]==['example-one','example-two']
+    assert len(requests)==2
+    assert ai.provider('gemini').get('key')==saved

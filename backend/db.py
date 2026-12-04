@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import uuid
+from contextvars import ContextVar
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,18 @@ FILES.mkdir(exist_ok=True)
 DB = DATA / 'papernest.sqlite3'
 
 
+workspace = ContextVar('workspace', default='legacy')
+
+
+def data_dir():
+    key = workspace.get()
+    return DATA if key == 'legacy' else DATA / 'accounts' / key
+
+
+def paper_dir():
+    return data_dir() / 'papers'
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -25,7 +38,7 @@ def uid():
 
 @contextmanager
 def connect():
-    con = sqlite3.connect(DB, timeout=30)
+    con = sqlite3.connect(data_dir() / "papernest.sqlite3", timeout=30)
     con.row_factory = sqlite3.Row
     con.execute('PRAGMA foreign_keys=ON')
     try:
@@ -39,6 +52,7 @@ def connect():
 
 
 def init():
+    paper_dir().mkdir(parents=True, exist_ok=True)
     with connect() as c:
         c.executescript('''
         PRAGMA journal_mode=WAL;
@@ -54,10 +68,17 @@ def init():
         CREATE TABLE IF NOT EXISTS ai_cache(key TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS zotero_map(paper_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS mindmaps(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS relation_cache(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS daily_lists(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS searches(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS subscriptions(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS source_cache(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         ''')
 
 
-TABLES = {'directions','papers','jobs','courses','ai_cache','zotero_map'}
+TABLES = {'directions','papers','jobs','courses','ai_cache','zotero_map',
+          'mindmaps','relation_cache','daily_lists','searches','subscriptions','source_cache'}
 
 
 def all_rows(table):
@@ -104,9 +125,11 @@ def notes(paper_id=None):
         return sorted([json.loads(r['data']) for r in rows], key=lambda x:x['created'], reverse=True)
 
 
-def note_add(paper_id, text, quote='', page=0, rects=None, file_hash=''):
+def note_add(paper_id, text, quote='', page=0, rects=None, file_hash='', segments=None, color='mint'):
     item = dict(id=uid(), paper_id=paper_id, text=text, quote=quote, page=page,
-                rects=rects or [], file_hash=file_hash, created=now())
+                color=color, rects=rects or [], file_hash=file_hash, created=now())
+    if segments:
+        item['segments'] = segments
     with connect() as c:
         c.execute('INSERT INTO notes VALUES (?,?,?)', (item['id'],paper_id,json.dumps(item,ensure_ascii=False)))
     return item

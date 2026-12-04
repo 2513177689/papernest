@@ -30,8 +30,8 @@ try:
         page.get_by_role('dialog').get_by_role('button',name='阅读与解读',exact=True).click()
         page.wait_for_selector('.textLayer span',timeout=20000)
         assert page.locator('.pdf-page canvas').evaluate('(e)=>e.width')>100
-        page.locator('.textLayer').evaluate('''el=>{const spans=[...el.querySelectorAll('span')].filter(e=>e.textContent.trim().length>10);const range=document.createRange();range.selectNodeContents(spans[0]);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));}''')
-        page.get_by_role('button',name='翻译',exact=True).wait_for()
+        page.locator('.textLayer').first.evaluate('''el=>{const spans=[...el.querySelectorAll('span')].filter(e=>e.textContent.trim().length>10);const range=document.createRange();range.selectNodeContents(spans[0]);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));}''')
+        page.get_by_label('选区翻译').wait_for()
         page.get_by_role('button',name='高亮保存',exact=True).click()
         page.wait_for_selector('.note-list .note')
         assert len(client.get('/api/notes',params={'paper_id':pid}).json())>len(original_notes)
