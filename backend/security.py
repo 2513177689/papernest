@@ -18,7 +18,7 @@ def proxy_address(address):
 
 
 def cipher():
-    path = db.DATA / '.secret.key'
+    path = db.data_dir() / '.secret.key'
     if not path.exists():
         try:
             with path.open('xb') as f:
@@ -43,7 +43,7 @@ def public_url(url, allow_local=False):
         raise ValueError('请输入有效的 HTTP(S) 地址，不要在地址中包含密钥。')
     if u.query and ('key=' in u.query.lower() or 'token=' in u.query.lower()):
         raise ValueError('请将密钥填入专用字段。')
-    if allow_local and u.hostname in {'127.0.0.1','localhost','::1'}:
+    if allow_local and db.workspace.get()=='legacy' and u.hostname in {'127.0.0.1','localhost','::1'}:
         return url
     if u.scheme != 'https':
         raise ValueError('外部服务必须使用 HTTPS。')

@@ -106,7 +106,7 @@ async def export_paper(paper,collection='',include_pdf=False):
             await create_item(c,base,h,dict(itemType='note',parentItem=key,note=f'<h2>{label}</h2><p>{html.escape(text).replace(chr(10),"<br>")}</p><p>{marker}</p>',tags=[]))
         if include_pdf and paper.get('pdf_file'):
             try:
-                content=(db.FILES/paper['pdf_file']).read_bytes();md5=hashlib.md5(content).hexdigest()
+                content=(db.paper_dir()/paper['pdf_file']).read_bytes();md5=hashlib.md5(content).hexdigest()
                 existing=next((x for x in children.json() if x['data'].get('itemType')=='attachment' and x['data'].get('md5')==md5),None)
                 if not existing:
                     attach=mapping.get('attachment') if mapping.get('upload_hash')==md5 else ''

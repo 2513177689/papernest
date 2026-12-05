@@ -123,10 +123,14 @@ def daily(direction,mode='recommended'):
     return select_diverse([p for p in fresh if not p['excluded'] and p['rank_score']>=.18 and p.get('status')!='已读'],s['daily_limit'])
 
 
-async def refine(direction,progress=None):
+async def refine(direction,progress=None,lookup=None,related=None):
     s=ai.settings();cutoff=(date.fromisoformat(ai.today())-timedelta(days=s['lookback_days'])).isoformat()
-    rows=[p for p in rank(direction) if not p['excluded'] and p['rank_score']>.1
-          and not p.get('classic') and cutoff<=p.get('published','')<=ai.today()][:s['ai_candidates']]
+    related=related or set()
+    ranked=[p for p in rank(direction) if not p['excluded'] and not p.get('classic') and (lookup is None or p['id'] in lookup)]
+    maximum=direction.get('ai_candidates') or s['ai_candidates']
+    semantic=[p for p in ranked if p['id'] in related][:max(1,maximum//4)]
+    picked={p['id'] for p in semantic}
+    rows=semantic+[p for p in ranked if p['id'] not in picked and p['rank_score']>.1 and cutoff<=p.get('published','')<=ai.today()][:maximum-len(semantic)]
     warnings=[];qvec=None
     if s['embedding_enabled']:
         try:qvec=await ai.embed(direction['name']+' '+direction.get('description','')+' '+' '.join(direction.get('keywords',[])))

@@ -39,6 +39,67 @@ def save_provider(pid,values):
     db.set_setting('provider:'+pid,p)
 
 
+def task_provider(task, pid=None, model=None):
+    config = settings()
+    if task in {'translate', 'abstract_zh'}:
+        pid = pid or config.get('translate_provider')
+        model = model or config.get('translate_model')
+    elif task in {'deep', 'mindmap'}:
+        pid = pid or config.get('deep_provider')
+        model = model or config.get('deep_model')
+    option = provider(pid)
+    return option | {'model': model or option['model']}
+
+
+async def list_models(pid, draft):
+    saved = provider(pid)
+    base = str(draft.get('base_url') or saved['base_url']).rstrip('/')
+    protocol = draft.get('protocol') or saved['protocol']
+    key = str(draft.get('api_key') or '').strip()
+    if not key and base == saved['base_url'].rstrip('/'):
+        key = decrypt(saved.get('key', ''))
+    if not key and pid != 'custom':
+        raise ValueError('请先填写或保存此接口的 API Key。')
+    if protocol not in {'chat', 'responses', 'anthropic', 'gemini'}:
+        raise ValueError('不支持的接口协议。')
+    await asyncio.to_thread(public_url, base, pid == 'custom')
+    headers = {'Authorization': 'Bearer ' + key} if key else {}
+    if protocol == 'anthropic':
+        headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
+    elif protocol == 'gemini':
+        headers = {'x-goog-api-key': key}
+    result = {}
+    params = {}
+    async with httpx.AsyncClient(timeout=12, follow_redirects=False) as client:
+        for _ in range(6):
+            try:
+                response = await client.get(base + '/models', headers=headers, params=params)
+            except httpx.RequestError as exc:
+                raise ValueError('模型目录连接失败或超时，仍可手填模型 ID。') from exc
+            if response.status_code in {401, 403, 429}:
+                raise ValueError(api_error(response.status_code))
+            if response.status_code != 200:
+                raise ValueError('此服务商未提供可用的模型目录，请手填模型 ID。')
+            try:
+                data = response.json()
+                rows = data.get('models' if protocol == 'gemini' else 'data', [])
+                for row in rows:
+                    if protocol == 'gemini' and 'generateContent' not in row.get('supportedGenerationMethods', []):
+                        continue
+                    name = row.get('id') or row.get('name', '').removeprefix('models/')
+                    if isinstance(name, str) and name:
+                        result[name] = row.get('display_name') or row.get('displayName') or name
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise ValueError('模型目录响应格式不兼容，请手填模型 ID。') from exc
+            if protocol == 'gemini' and data.get('nextPageToken'):
+                params = {'pageToken': data['nextPageToken']}
+            elif protocol == 'anthropic' and data.get('has_more') and data.get('last_id'):
+                params = {'after_id': data['last_id']}
+            else:
+                break
+    return [{'id': key, 'name': result[key]} for key in sorted(result)]
+
+
 def today():
     return datetime.now(ZoneInfo(settings()['timezone'])).strftime('%Y-%m-%d')
 
@@ -72,8 +133,8 @@ def api_error(status):
         429:'服务限流或额度不足，请稍后重试。'}.get(status,f'模型服务返回 HTTP {status}，请稍后重试。')
 
 
-async def generate(system,prompt,task='summary',pid=None,cache=True):
-    p=provider(pid);key=decrypt(p.get('key',''))
+async def generate(system,prompt,task='summary',pid=None,cache=True,model=None,validate=None):
+    p=task_provider(task,pid,model);key=decrypt(p.get('key',''))
     if not key and p['id']!='custom': raise ValueError('请先在“模型与设置”中保存 API Key 并测试连接。')
     if not p['base_url'] or not p['model']: raise ValueError('请配置接口地址和模型名称。')
     await asyncio.to_thread(public_url,p['base_url'],p['id']=='custom')
@@ -82,7 +143,7 @@ async def generate(system,prompt,task='summary',pid=None,cache=True):
     if cache:
         previous=db.get('ai_cache',cache_key)
         if previous:return previous | {'cached':True}
-    limit=6000 if task in {'deep','question'} else 3000
+    limit=6000 if task in {'deep','question','mindmap'} else 1500 if task=='translate' else 3000
     headers={'Content-Type':'application/json'}
     if key:headers['Authorization']='Bearer '+key
     base=p['base_url'].rstrip('/')
@@ -121,9 +182,15 @@ async def generate(system,prompt,task='summary',pid=None,cache=True):
             price=(inp*float(p['input_price'])+out*float(p['output_price']))/1_000_000
         finish_usage(row,status='done',input_tokens=inp,output_tokens=out,total_tokens=(inp+out) or row['reserved'],estimated=not bool(inp+out),cost=price)
         result=dict(text=text,model=p['model'],provider=p['name'],created=db.now(),cached=False)
+        if validate:validate(text)
         if cache:db.put('ai_cache',cache_key,result)
         return result
+    except asyncio.CancelledError:
+        finish_usage(row,status='interrupted',total_tokens=row['reserved'],estimated=True)
+        raise
     except Exception as e:
+        if row.get('status') == 'done':
+            raise
         # A timeout may still have been billed. Keep reserved tokens as an upper-bound estimate.
         finish_usage(row,status='failed',total_tokens=row['reserved'],estimated=True)
         if isinstance(e,ValueError):raise

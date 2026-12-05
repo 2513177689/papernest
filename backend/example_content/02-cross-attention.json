@@ -1,0 +1,47 @@
+{
+  "id": "cross-attention",
+  "name": "Transformer 交叉注意力：从翻译到视觉与图文",
+  "description": "用原始 Transformer、DETR 和 BLIP-2 对照三种 Q、K、V 的来源，看翻译、检测和视觉语言模型如何通过交叉注意力读取信息。",
+  "papers": [
+    {
+      "id": "attention", "label": "Transformer", "year": 2017, "venue": "NeurIPS",
+      "title": "Attention Is All You Need",
+      "authors": ["Ashish Vaswani", "Noam Shazeer", "Niki Parmar", "Jakob Uszkoreit", "Llion Jones", "Aidan N. Gomez", "Łukasz Kaiser", "Illia Polosukhin"],
+      "summary": "原始 Transformer 的编码器和解码器都使用注意力。解码器通过编码器—解码器注意力读取源序列。",
+      "url": "https://arxiv.org/abs/1706.03762",
+      "pdf_url": "https://papers.neurips.cc/paper_files/paper/2017/file/3f5ee243547dee91fbd053c1c4a845aa-Paper.pdf",
+      "sha256": "d87d482d5ae7960e2e43d7dd6d21377e60e73e8fce1bf2a01aff7aca8a08c537"
+    },
+    {
+      "id": "detr", "label": "DETR", "year": 2020, "venue": "ECCV · arXiv v3",
+      "title": "End-to-End Object Detection with Transformers",
+      "authors": ["Nicolas Carion", "Francisco Massa", "Gabriel Synnaeve", "Nicolas Usunier", "Alexander Kirillov", "Sergey Zagoruyko"],
+      "summary": "将检测建模为集合预测。解码器使用学习得到的对象查询读取编码后的图像特征，再并行输出类别和框。",
+      "url": "https://arxiv.org/abs/2005.12872v3",
+      "pdf_url": "https://arxiv.org/pdf/2005.12872v3",
+      "sha256": "d4b846bd44896e1d21527f48eddc422c263c9a4f8a3fa4be249750956882698d"
+    },
+    {
+      "id": "blip", "label": "BLIP-2", "year": 2023, "venue": "ICML · arXiv v3",
+      "title": "BLIP-2: Bootstrapping Language-Image Pre-training with Frozen Image Encoders and Large Language Models",
+      "authors": ["Junnan Li", "Dongxu Li", "Silvio Savarese", "Steven Hoi"],
+      "summary": "Q-Former 用一组可学习查询读取冻结图像编码器的特征。查询输出经过投影，作为视觉前缀传给冻结语言模型。",
+      "url": "https://arxiv.org/abs/2301.12597v3",
+      "pdf_url": "https://arxiv.org/pdf/2301.12597v3",
+      "sha256": "6bc5d399d6127a64ace5167a2f0c00112a49725d2475d80322dbf0083f139e80"
+    }
+  ],
+  "cards": [
+    {"id":"translation","title":"翻译：解码器从源句读取信息","body":"用一个问题来区分两种注意力：**谁来问，去哪里找？** 目标端前缀在自己这组表示里找，是自注意力。目标端表示去源句编码里找，就是这里的交叉注意力。"},
+    {"id":"attention-map","parent":"translation","title":"Transformer 图 1｜沿着编码器到解码器的线读","body":"框内左侧是编码器，右侧是解码器。编码器输出进入解码器中间的多头注意力子层；该层的查询来自解码器。右侧下方的遮掩多头注意力是另一个子层，负责目标序列内部的因果读取。","anchor":{"paper":"attention","page":3,"box":[0.300,0.082,0.393,0.418]},"links":["detr-map","blip-map"]},
+    {"id":"attention-source","parent":"translation","title":"Q 来自解码器，K 和 V 来自编码器","body":"原文第 3.2.3 节给出了三种注意力的用法。逐项标注：Q 是解码器当前已有的表示；K 是源序列每个位置供匹配的表示；V 是匹配后要汇总的信息。生成的上下文仍然逐条对应目标端查询。","anchor":{"paper":"attention","page":5,"find":"and the memory keys and values"}},
+    {"id":"attention-scale","parent":"translation","title":"怎么算：匹配、归一化、加权汇总","body":"单头里，若有 m 条查询和 n 条待查输入，QKᵀ 是 m×n。每行除以 √d_k 后对 n 个键做 softmax，再用这些权重汇总 V，输出 m 行。例如 2 条查询、3 个图像区域会产生 2×3 个匹配分数，每条查询各拿回一个向量。","anchor":{"paper":"attention","page":4,"find":"scaling factor","color":"amber"}},
+    {"id":"detection","title":"检测：对象查询从图像特征取信息","body":"把翻译的「目标位置来查询」换成「一组对象查询来查询」，把源句换成编码后的图像。把得到的向量送去预测类别和框，并用集合匹配给查询的输出分配监督。"},
+    {"id":"detr-map","parent":"detection","title":"DETR 图 2｜对象查询读取图像特征","body":"顺着框里的两路输入看：图像经过 CNN、位置编码和 Transformer 编码器；对象查询进入解码器读取这些图像表示。每个输出经共享预测头给出类别和框，未匹配的查询学习输出「无对象」。","anchor":{"paper":"detr","page":7,"box":[0.079,0.052,0.670,0.146]},"links":["blip-map"]},
+    {"id":"detr-q","parent":"detection","title":"对象查询是学习得到的槽位","body":"论文把学习的位置嵌入称为对象查询。这里的查询不是预先标好类别的自然语言，也不对应固定的像素位置。匈牙利匹配决定某个样本中哪条预测与哪个标注对象配对。","anchor":{"paper":"detr","page":7,"find":"which we call object queries"}},
+    {"id":"vision-language","title":"图文：用固定数量的查询压缩视觉信息","body":"把 DETR 的「查询输出接检测头」替换成「查询输出接投影并喂给语言模型」。读这一支时，分别找到图像特征、Q-Former 查询和语言输入的位置，别把三者都叫作文本查询。"},
+    {"id":"blip-map","parent":"vision-language","title":"BLIP-2 图 2｜Q-Former 桥接图像与语言","body":"左边看学习的查询如何通过跨注意力读取冻结图像编码器输出。右边是不同预训练目标下查询和文本之间的注意力掩码。进入生成阶段时，查询输出经投影可作为语言模型输入的视觉前缀。","anchor":{"paper":"blip","page":3,"box":[0.070,0.076,0.836,0.145]},"links":["attention-source"]},
+    {"id":"blip-count","parent":"vision-language","title":"32 条查询输出形成视觉瓶颈","body":"这是论文实验中的设置。图像特征序列可能有很多位置，而这个模块输出固定数量的查询表示。输出长度跟查询数走。理解这点后，再看为什么固定冻结的图像和语言模块，中间的可训练接口仍然可以学习任务相关视觉信息。","anchor":{"paper":"blip","page":3,"find":"We use 32 queries","color":"amber"}},
+    {"id":"compare","title":"快速自测：三种查询各输出什么","body":"**翻译**：Q 是目标端状态，输出帮助预测下一个 token。**DETR**：Q 来自对象槽位，输出用于检测头。**BLIP-2**：Q 来自 Q-Former 的学习查询，输出浏览过视觉特征后形成固定数量的表示。三者共同保留的规律是：输出行数跟 Q 走，K/V 来自被读取的输入，训练目标决定查询需要提取什么。","links":["attention-source","detr-q","blip-count"]}
+  ]
+}

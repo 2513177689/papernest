@@ -34,12 +34,19 @@ def merge_paper(paper):
     """Preserve all user state. DOI/arXiv first; exact title+author/year as fallback."""
     paper['doi']=normalize_doi(paper.get('doi'))
     paper['arxiv_id']=arxiv_id(paper.get('arxiv_id','') or paper.get('url',''))
+    if paper.get('source') and paper.get('url'):
+        base={'source':paper['source'],'url':paper['url'],'pdf_url':paper.get('pdf_url',''),
+              'status':paper.get('publication_status') or ('预印本' if paper['source']=='arXiv' else '')}
+        paper['source_links']=list({(entry['source'],entry['url']):entry
+                                   for entry in [base]+paper.get('source_links',[])}.values())
+    identities=paper.get('source_keys',{})
     title=lambda p:re.sub(r'\W+','',p.get('title','').lower())
-    old=next((p for p in db.all_rows('papers') if
+    old=next((p for p in db.all_rows('papers') if not p.get('study_example') and (
+        p['id']==paper['id'] or any(p.get('source_keys',{}).get(k)==v for k,v in identities.items()) or
         (paper['doi'] and normalize_doi(p.get('doi'))==paper['doi']) or
         (paper['arxiv_id'] and p.get('arxiv_id')==paper['arxiv_id']) or
         (len(title(paper))>20 and title(paper)==title(p) and
-         (set(p.get('authors',[]))&set(paper.get('authors',[]))))),None)
+         (set(p.get('authors',[]))&set(paper.get('authors',[])))))),None)
     if old:
         if paper.get('abstract') and paper['abstract']!=old.get('abstract'):
             old['summary']=None
@@ -48,8 +55,15 @@ def merge_paper(paper):
             versions=(versions+[dict(version=old.get('version',''),pdf_file=old.get('pdf_file',''),
                 pdf_hash=old.get('pdf_hash',''),updated=old.get('updated'))])[-20:]
         # A downloaded file remains a snapshot; only an explicit download replaces it.
-        for field in ['title','abstract','published','doi','arxiv_id','url','pdf_url','authors','version','venue']:
-            if paper.get(field): old[field]=paper[field]
+        for field in ['title','abstract','published','doi','arxiv_id','url','pdf_url','authors','version','venue','openalex_id','kind','fulltext_url']:
+            if paper.get(field) and (field not in {'published'} or len(paper[field])>=len(old.get(field,'') or '')):
+                if field not in {'url','pdf_url'} or not old.get(field):
+                    old[field]=paper[field]
+        if paper.get('publication_status'):
+            old['publication_status']=paper['publication_status']
+        old['source_keys']=old.get('source_keys',{}) | identities
+        historical=old.get('source_links') or ([{'source':old['source'],'url':old['url'],'pdf_url':old.get('pdf_url','')}] if old.get('source') and old.get('url') else [])
+        old['source_links']=list({(item['source'],item['url']):item for item in historical+paper.get('source_links',[])}.values())
         old['tags']=list(dict.fromkeys(old.get('tags',[])+paper.get('tags',[])))
         old['citations']=max(old.get('citations',0),paper.get('citations',0))
         old['sources']=sorted(set(old.get('sources',[old['source']])+[paper['source']]))
@@ -116,6 +130,7 @@ def from_openalex(w):
     positions={p:word for word,ps in inverse.items() for p in ps}
     location=w.get('best_oa_location') or w.get('primary_location') or {}
     return make_paper(id='oa-'+w['id'].split('/')[-1],title=w.get('title') or 'Untitled',
+        openalex_id=w['id'].split('/')[-1],kind=w.get('type',''),
         doi=normalize_doi(w.get('doi')),abstract=' '.join(positions[p] for p in sorted(positions)),
         authors=[a['author'].get('display_name','') for a in w.get('authorships',[])],
         published=w.get('publication_date') or '',url=w.get('doi') or location.get('landing_page_url') or w['id'],
@@ -136,12 +151,12 @@ async def fetch_openalex(query,days=None,limit=100):
 
 
 async def import_link(value):
-    ident=arxiv_id(value)
+    doi=normalize_doi(value)
+    ident='' if doi.startswith('10.') else arxiv_id(value)
     if ident:
         rows,_=await fetch_arxiv(ids=ident)
         if not rows: raise ValueError('没有找到这个 arXiv 编号。')
         return merge_paper(rows[0])[0]
-    doi=normalize_doi(value)
     if not doi.startswith('10.'):
         raise ValueError('请输入 DOI、arXiv 编号或对应链接。PDF 文件请使用上传入口。')
     data=await request_json('https://api.crossref.org/works/'+doi)
@@ -154,7 +169,7 @@ async def import_link(value):
     try:
         row=await request_json('https://api.openalex.org/works/https://doi.org/'+doi)
         enriched=from_openalex(row)
-        paper.update({k:v for k,v in enriched.items() if k in {'abstract','pdf_url','citations','tags'} and v})
+        paper.update({k:v for k,v in enriched.items() if k in {'abstract','pdf_url','citations','tags','openalex_id'} and v})
     except Exception: pass
     return merge_paper(paper)[0]
 
@@ -188,8 +203,8 @@ def attach_pdf(paper,content):
     if paper.get('pdf_hash') and paper['pdf_hash']!=digest:
         paper['versions']=(paper.get('versions',[])+[dict(pdf_hash=paper['pdf_hash'],pdf_file=paper['pdf_file'],updated=db.now())])[-20:]
     filename=digest+'.pdf'
-    (db.FILES/filename).write_bytes(content)
+    (db.paper_dir()/filename).write_bytes(content)
     paper.update(pdf_file=filename,pdf_hash=digest,pages=pages,saved=True,updated=db.now(),summary=None,
-        deep_summary=None,read_page=1,pdf_version=paper.get('version',''),scanned=sum(len(p['text']) for p in pages)<100)
+        deep_summary=None,read_page=1,read_offset=0,pdf_version=paper.get('version',''),scanned=sum(len(p['text']) for p in pages)<100)
     db.put('papers',paper['id'],paper)
     return paper
