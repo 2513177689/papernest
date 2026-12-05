@@ -192,6 +192,9 @@
 .study-inspector-head h3 { font-size:15px; line-height:1.3; margin:2px 0 6px; overflow-wrap:anywhere; }
 .study-inspector-head small { color:#5b7467; }
 .study-inspector-head button { flex:none; font-size:12px; padding:4px 7px; }
+.study-inspector-actions { display:flex; gap:5px; justify-content:flex-end; flex-wrap:wrap; flex:none; }
+.study-inspector-actions .danger { color:#a04335; }
+.study-inspector-actions .danger:hover,.study-confirm-delete:hover { background:#fff1eb; border-color:#dcb8ac; }
 .study-source { display:flex; text-align:left; width:max-content; max-width:100%; padding:3px 8px; font-size:11px; background:#f1f7f1; color:#2d5b4b; }
 .study-source svg,.study-source b { flex:none; }
 .study-source span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -212,6 +215,9 @@
 .study-picker button>span { flex:1; overflow-wrap:anywhere; }
 .study-picker button>svg,.study-picker button>small { flex:none; }
 .study-dialog [role=alert] { color:#a24536; font-size:13px; }
+.study-dialog>p { overflow-wrap:anywhere; }
+.study-remove-actions { display:flex; gap:8px; justify-content:flex-end; }
+.study-confirm-delete { color:#a04335; border-color:#dcb8ac; }
 .study-editor,.study-editor label { display:grid; gap:7px; }
 .study-editor label { font-size:13px; }
 .study-editor textarea { min-height:100px; }

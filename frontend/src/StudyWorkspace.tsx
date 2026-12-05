@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
-import {ArrowLeft, BookOpen, ChevronRight, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, Pencil, Plus, Scan, Search, SplitSquareHorizontal, X} from 'lucide-react';
+import {ArrowLeft, BookOpen, ChevronRight, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, Pencil, Plus, Scan, Search, SplitSquareHorizontal, Trash2, X} from 'lucide-react';
 import {api} from './api';
 import type {Note, Paper} from './api';
 import type {Position} from './PdfViewport';
@@ -14,7 +14,7 @@ import './study.css';
 export type StudyEntry = {paper?:Paper; collection?:string};
 type Overview = {id:string; name:string; paper_ids:string[]; updated:string};
 type ListedBoard = Overview & {card_count:number};
-type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; selected?:string};
+type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; detached_note_ids?:string[]; selected?:string};
 type Doc = {paper:Paper; notes:Note[]};
 type Location = {id:string; position:Position; hash:string};
 type Layout = 'split'|'document'|'map';
@@ -139,6 +139,7 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
   const [picker,setPicker]=useState(false);
   const [searching,setSearching]=useState(false);
   const [renaming,setRenaming]=useState(false);
+  const [removing,setRemoving]=useState<string>();
   const [title,setTitle]=useState('');
   const [body,setBody]=useState('');
   const [parent,setParent]=useState('');
@@ -259,7 +260,7 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
       setActive(matches[0].note_id!);
       setUnlinked([]);
       center(matches[0].id);
-    } else if(!matches.length && ids.length===1) {
+    } else if(!matches.length && ids.length===1 && !board.detached_note_ids?.includes(ids[0])) {
       setActive(ids[0]);
       attach({note_id:ids[0],parent:(card?.note_id?card.parent:card?.id) ?? null});
     } else {
@@ -328,6 +329,8 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
   const currentPaper=papers.get(paperId);
   const sourceName=(note:Note)=>papers.get(note.paper_id)?.title || '原文';
   const byId=new Map(board.cards.map(item=>[item.id,item]));
+  const toRemove=removing?byId.get(removing):undefined;
+  const movingChildren=toRemove?board.cards.filter(item=>item.parent===toRemove.id).length:0;
   const related=(card?.links ?? []).flatMap(id=>byId.has(id)?[byId.get(id)!]:[]);
   const matching=searching?board.cards.filter(item=>[item.title,item.body,item.source?.quote,item.source?.text,
     item.source&&sourceName(item.source)].some(value=>value?.toLowerCase().includes(query.trim().toLowerCase()))):[];
@@ -439,7 +442,12 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
         {card ? <div className="study-inspector">
           <div className="study-inspector-head">
             <div><small>{source?'论文摘录':'专题笔记'}</small><h3>{card.title}</h3></div>
-            <button onClick={()=>edit('edit')}><Pencil size={14}/>编辑卡片</button>
+            <div className="study-inspector-actions">
+              <button onClick={()=>edit('edit')}><Pencil size={14}/>编辑卡片</button>
+              <button className="danger" aria-label="删除节点" title="从导图删除节点" onClick={()=>{setDialogError('');setRemoving(card.id);}}>
+                <Trash2 size={14}/>删除
+              </button>
+            </div>
           </div>
           {source && <>
             <button className="study-source" title={sourceName(source)} onClick={()=>jump(source)}>
@@ -503,13 +511,23 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
             onClick={()=>setLinks(links.filter(value=>value!==id))}>{byId.get(id)?.title}<X size={14}/></button>)}
         </div>}
         {dialogError&&<p role="alert">{dialogError}</p>}
-        <div className="row spread">
-          {editor==='edit'&&<button type="button" className="text-button danger" disabled={busy} onClick={()=>void change({operation:'delete_card',card_id:card?.id},()=>{
-            setEditor(false);setSelected('');setFocus(null);
-          },true)}>从导图移除</button>}
-          <button className="primary" disabled={busy||!title.trim()}>保存卡片</button>
-        </div>
+        <button className="primary" disabled={busy||!title.trim()}>保存卡片</button>
       </form>
+    </StudyDialog>}
+    {toRemove&&<StudyDialog title="删除导图节点" close={()=>{if(!busy)setRemoving(undefined);}}>
+      <p>从导图中删除「{toRemove.title}」？</p>
+      {movingChildren>0&&<p>{movingChildren} 个直接子节点会提升到这张卡片原来的层级。</p>}
+      {toRemove.source&&<p>原文中的 PDF 标注和阅读笔记会保留。</p>}
+      {dialogError&&<p role="alert">{dialogError}</p>}
+      <div className="study-remove-actions">
+        <button autoFocus disabled={busy} onClick={()=>setRemoving(undefined)}>取消</button>
+        <button className="study-confirm-delete" disabled={busy} onClick={()=>void change({operation:'delete_card',card_id:toRemove.id},()=>{
+          setRemoving(undefined);
+          setSelected(toRemove.parent ?? '');
+          setFocus(null);
+          setPreview('');
+        },true)}>{busy?'正在删除…':'确认删除'}</button>
+      </div>
     </StudyDialog>}
     {renaming&&<StudyDialog title="重命名专题" close={()=>setRenaming(false)}>
       <form className="study-editor" onSubmit={e=>{e.preventDefault();void change({operation:'rename',name:title},()=>setRenaming(false),true);}}>

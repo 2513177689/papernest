@@ -117,6 +117,9 @@ def _add_card(conn, board, cards, values, annotation):
             'links': _card_links(cards, values.get('links', []))}
     if source:
         card['note_id'] = source['id']
+        removed = board.get('detached_note_ids', [])
+        if source['id'] in removed:
+            removed.remove(source['id'])
     board['cards'].append(card)
     return card['id']
 
@@ -147,6 +150,25 @@ def _move_card(ordered, cards, card, values):
         ordered.insert(index + (placement == 'after'), card)
 
 
+def _delete_card(board, card):
+    card_id = card['id']
+    children = [item for item in board['cards'] if item['parent'] == card_id]
+    child_ids = {child['id'] for child in children}
+    for child in children:
+        child['parent'] = card['parent']
+    remaining = []
+    for item in board['cards']:
+        if card_id in item.get('links', []):
+            item['links'].remove(card_id)
+        if item['id'] == card_id:
+            remaining.extend(children)
+        elif item['id'] not in child_ids:
+            remaining.append(item)
+    board['cards'] = remaining
+    if card.get('note_id'):
+        board.setdefault('detached_note_ids', []).append(card['note_id'])
+
+
 def edit(bid, values, annotation=None):
     operation = values.get('operation')
     with db.connect() as conn:
@@ -169,12 +191,7 @@ def edit(bid, values, annotation=None):
             if not card:
                 raise HTTPException(404, '卡片不存在。')
             if operation == 'delete_card':
-                for child in board['cards']:
-                    if child['parent'] == card['id']:
-                        child['parent'] = card['parent']
-                    if card['id'] in child.get('links', []):
-                        child['links'].remove(card['id'])
-                board['cards'].remove(card)
+                _delete_card(board, card)
             elif operation == 'move_card':
                 _move_card(board['cards'], cards, card, values)
                 selected = card['id']

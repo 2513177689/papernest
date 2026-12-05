@@ -73,6 +73,15 @@ def test_study_board_links_two_pdfs_and_keeps_annotations_consistent(client, tmp
         assert saved['cards'][-1]['note_id'] == note_id
     finally:
         connection.close()
+    nested = client.patch(url, json={'operation':'add_card','title':'Context','parent':child['id'],
+                                     'links':[child['id']]}).json()['selected']
+    removed = client.patch(url, json={'operation':'delete_card','card_id':child['id']}).json()
+    assert removed['detached_note_ids'] == [note_id]
+    assert [card['id'] for card in removed['cards']] == [parent,nested]
+    assert removed['cards'][-1]['parent'] == parent and removed['cards'][-1]['links'] == []
+    assert client.get('/api/notes', params={'paper_id':second['id']}).json()[0]['id'] == note_id
+    attached = client.patch(url, json={'operation':'add_card','note_id':note_id}).json()
+    assert attached['detached_note_ids'] == [] and attached['cards'][-1]['source']['id'] == note_id
     assert client.delete('/api/notes/'+note_id).is_success
     assert client.get(url).json()['cards'][-1]['source'] is None
 
