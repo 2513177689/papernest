@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from . import accounts, teams, ai, daily_lists, db, discovery, library, paper_search, recommend, research_tools, sources, study, zotero
+from . import accounts, teams, ai, daily_lists, db, discovery, library, paper_search, recommend, research_tools, sources, study, study_examples, zotero
 from .catalog import seed, DEFAULT_SETTINGS
 from .security import decrypt, encrypt
 
@@ -306,7 +306,7 @@ async def import_pdf(file:UploadFile=File(...),paper_id:str=''):
     content=await file.read(40*1024*1024+1)
     if len(content)>40*1024*1024:raise ValueError('PDF 不能超过 40 MB。')
     digest=hashlib.sha256(content).hexdigest()
-    existing=next((p for p in db.all_rows('papers') if p.get('pdf_hash')==digest),None)
+    existing=next((p for p in db.all_rows('papers') if not p.get('study_example') and p.get('pdf_hash')==digest),None)
     if existing and not paper_id:
         existing['saved']=True;db.put('papers',existing['id'],existing);return compact(existing)
     p=paper_or_404(paper_id) if paper_id else sources.make_paper(title=Path(file.filename or '导入论文.pdf').stem,source='本地导入',saved=True)
@@ -505,6 +505,19 @@ async def note_delete(nid:str):
 @app.get('/api/study-boards')
 async def study_board_list():
     return study.list_boards()
+
+
+@app.get('/api/study-examples')
+async def study_example_list():
+    return study_examples.list_examples()
+
+
+@app.post('/api/study-examples/{slug}')
+async def study_example_open(slug: str):
+    board = await study_examples.open_example(slug)
+    if board is None:
+        raise HTTPException(404,'专题样例不存在。')
+    return board
 
 
 @app.post('/api/study-boards')

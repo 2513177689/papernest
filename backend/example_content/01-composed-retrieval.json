@@ -1,0 +1,68 @@
+{
+  "id": "composed-retrieval",
+  "name": "组合图像检索：从查询构造到局部证据核验",
+  "description": "把 SEARLE、ConText-CIR、FineCIR、OSrCIR 和 MA-CIR 放进一张图，沿着查询、对齐、推理和评估四条线读。",
+  "papers": [
+    {
+      "id": "searle", "label": "SEARLE", "year": 2023, "venue": "ICCV",
+      "title": "Zero-Shot Composed Image Retrieval with Textual Inversion",
+      "authors": ["Alberto Baldrati", "Lorenzo Agnolucci", "Marco Bertini", "Alberto Del Bimbo"],
+      "summary": "将参考图映射为 CLIP 文本空间里的伪词，与相对描述合成查询，并公布支持多正例的 CIRCO。",
+      "url": "https://arxiv.org/abs/2303.15247",
+      "pdf_url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Baldrati_Zero-Shot_Composed_Image_Retrieval_with_Textual_Inversion_ICCV_2023_paper.pdf",
+      "sha256": "890147174afa6b6b49a4bb642172bd47f09c483b105961a7ea59310f423d6d80"
+    },
+    {
+      "id": "context", "label": "ConText-CIR", "year": 2025, "venue": "CVPR",
+      "title": "ConText-CIR: Learning from Concepts in Text for Composed Image Retrieval",
+      "authors": ["Eric Xing", "Pranavi Kolouju", "Robert Pless", "Abby Stylianou", "Nathan Jacobs"],
+      "summary": "利用文本概念一致性损失，训练模型把修改文本中的名词短语对齐到相关图像区域。",
+      "url": "https://arxiv.org/abs/2505.20764",
+      "pdf_url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Xing_ConText-CIR_Learning_from_Concepts_in_Text_for_Composed_Image_Retrieval_CVPR_2025_paper.pdf",
+      "sha256": "2ab421dcdbe55bc2ba7e9a1bba39387efd2508c3e2dceaa27b21a23474ef3639"
+    },
+    {
+      "id": "finecir", "label": "FineCIR", "year": 2025, "venue": "arXiv v1",
+      "title": "FineCIR: Explicit Parsing of Fine-Grained Modification Semantics for Composed Image Retrieval",
+      "authors": ["Zixu Li", "Zhiheng Fu", "Yupeng Hu", "Zhiwei Chen", "Haokun Wen", "Liqiang Nie"],
+      "summary": "构建更细粒度的 CIR 标注，并用显式解析和实体引导组合学习对齐修改语义与图像实体。",
+      "url": "https://arxiv.org/abs/2503.21309v1",
+      "pdf_url": "https://arxiv.org/pdf/2503.21309v1",
+      "sha256": "0a655cc782f45a640085e8801268797320adcec88e4b5c4cfbdd07dd9fb51b99"
+    },
+    {
+      "id": "osrcir", "label": "OSrCIR", "year": 2025, "venue": "CVPR",
+      "title": "Reason-before-Retrieve: One-Stage Reflective Chain-of-Thoughts for Training-Free Zero-Shot Composed Image Retrieval",
+      "authors": ["Yuanmin Tang", "Xiaoting Qin", "Jue Zhang", "Jing Yu", "Gaopeng Gou", "Gang Xiong", "Qingwei Ling", "Saravan Rajmohan", "Dongmei Zhang", "Qi Wu"],
+      "summary": "将参考图和修改文本同时交给多模态模型，推理并生成目标图描述，再据此检索。",
+      "url": "https://arxiv.org/abs/2412.11077",
+      "pdf_url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Tang_Reason-before-Retrieve_One-Stage_Reflective_Chain-of-Thoughts_for_Training-Free_Zero-Shot_Composed_Image_Retrieval_CVPR_2025_paper.pdf",
+      "sha256": "974f465760ed13eddd27e7c984b270ceb218ccdf743d8bf27410ee5d9c0eb6cf"
+    },
+    {
+      "id": "macir", "label": "MA-CIR", "year": 2025, "venue": "ICCV",
+      "title": "MA-CIR: A Multimodal Arithmetic Benchmark for Composed Image Retrieval",
+      "authors": ["Jaeseok Byun", "Young Kyun Jang", "Seokhyeon Jeong", "Donghyun Kim", "Taesup Moon"],
+      "summary": "构造含增添、替换、否定和难负例的评测，检查模型是否真正听懂修改及空间关系。",
+      "url": "https://openaccess.thecvf.com/content/ICCV2025/html/Byun_MA-CIR_A_Multimodal_Arithmetic_Benchmark_for_Composed_Image_Retrieval_ICCV_2025_paper.html",
+      "pdf_url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Byun_MA-CIR_A_Multimodal_Arithmetic_Benchmark_for_Composed_Image_Retrieval_ICCV_2025_paper.pdf",
+      "sha256": "fc266a547b45cb810b88eed7eb99a168c6e3720f94ef5704215722210b433749"
+    }
+  ],
+  "cards": [
+    {"id":"queries","title":"从输入到检索查询","body":"**输入**是参考图与修改文本，**输出**是在图库中排好序的候选。想象参考图中狗站在草地上，修改是「加一个红球」。要检查检索结果是否同时保留主体、满足新增条件。先对照下面两张方法图，问它们各自给检索器什么表示。"},
+    {"id":"searle-map","parent":"queries","title":"SEARLE｜用伪词携带参考图","body":"顺着图 1 下半部分读：参考图经文本反演得到伪词，将它与相对描述拼接，再由 CLIP 文本编码器构成检索查询。图上半部分是用未标注图像学习反演网络；零样本检索和完全免训练是两个不同的实验设置。","anchor":{"paper":"searle","page":1,"box":[0.502,0.302,0.416,0.266]},"links":["os-map"]},
+    {"id":"searle-token","parent":"queries","title":"伪词的位置是 CLIP 输入空间","body":"伪词是一条供文本编码器使用的连续向量，可以和普通词一起编码。验证它时，可以固定图库与 CLIP，再替换查询构造方式，观察主体保留和修改遵从各自如何变化。","anchor":{"paper":"searle","page":3,"find":"associated with an actual word"}},
+    {"id":"os-map","parent":"queries","title":"OSrCIR｜先看图推理，再检索","body":"图 2 展示参考图和修改文本如何一起进入多模态模型。生成的是**目标图描述**，之后才做图文匹配。对照 SEARLE：这里最值得观察的是推理是否遗漏该保留的主体细节。","anchor":{"paper":"osrcir","page":3,"box":[0.099,0.086,0.775,0.193]}},
+    {"id":"grounding","title":"把修改落到正确的实体","body":"对「把桌子左边的杯子换成蓝色」这样的输入，先定位被修改的杯子，再核对颜色和位置。下面两篇把这个问题分别落到训练损失和显式解析上。"},
+    {"id":"context-map","parent":"grounding","title":"ConText-CIR｜比较概念的注意力","body":"图 2 中，同一个名词短语分别以完整句子的上下文和单独概念的形式参与跨注意力。训练时让两路关注区域更一致，减少其他概念对定位的干扰。注意力图可以辅助诊断，是否找对实例还需要独立的定位证据。","anchor":{"paper":"context","page":3,"box":[0.086,0.080,0.829,0.227]},"links":["fine-map"]},
+    {"id":"context-loss","parent":"grounding","title":"训练损失对齐哪两张图？","body":"原文这里在定义完整句子里的概念注意力。阅读上下文时，把它与单独编码这个概念得到的注意力图配对，再看一致性约束如何跨多个名词短语汇总。","anchor":{"paper":"context","page":4,"find":"consider the in-context cross-attention"}},
+    {"id":"fine-map","parent":"grounding","title":"FineCIR｜先显式解析，再组合","body":"图 3 左边先解析细粒度修改、构造实体与属性关系，右边再用实体引导的组合学习把这些信息与参考图对齐。阅读时把「解析出了哪个实体」和「这个实体在图上的哪个区域」分开检查。","anchor":{"paper":"finecir","page":5,"box":[0.144,0.080,0.696,0.228]}},
+    {"id":"evaluation","title":"评估是否真的做对修改","body":"查榜时先核对数据集的正例规则，再看模型能否将符合指令的候选排在难负例前面。同样的总体指标可能掩盖不同的错误类型。"},
+    {"id":"circo","parent":"evaluation","title":"CIRCO｜每个查询可以有多个正例","body":"开放域任务里常有多张图满足同一个查询。CIRCO 允许多个标注正例，阅读方法表格要按原文口径看 mAP@K。不要把 CIRR 的 R@K 与 CIRCO 的 mAP@K 当成同一数值直接比较。","anchor":{"paper":"searle","page":1,"find":"multiple ground truths","color":"amber"}},
+    {"id":"fine-data","parent":"evaluation","title":"FineCIR｜从粗粒度指令补到细粒度","body":"图 2 展示怎么细化原有检索三元组的修改描述，包括提取视觉差异、生成更细的指令和核查输出。这一支适合检查「标注变得更细」是否真的减少了目标歧义。","anchor":{"paper":"finecir","page":3,"box":[0.121,0.076,0.747,0.331],"color":"lavender"}},
+    {"id":"ma-map","parent":"evaluation","title":"MA-CIR｜用难负例测试增添、替换和否定","body":"看图 1 的候选对照：难负例可以保留大体场景和许多物体，但违反某个修改条件。用它检查模型到底理解了否定、替换或空间关系，还是只在匹配显眼的物体。","anchor":{"paper":"macir","page":1,"box":[0.507,0.285,0.410,0.203],"color":"lavender"},"links":["fine-data"]},
+    {"id":"ma-negative","parent":"evaluation","title":"为什么要控制难负例？","body":"当候选视觉上很像、区别只在指令指定的维度时，排名才更能说明模型是否识别了修改条件。建议另报按修改类型切分的成绩，例如替换、否定及空间关系。","anchor":{"paper":"macir","page":1,"find":"insufficient hard negatives","color":"amber"}},
+    {"id":"experiment","title":"把论文对照变成一个实验","body":"**建议实验，未运行。** 固定同一图库、基础检索器和候选 K，把初排与局部证据重排进行对照。按属性、实例、空间关系拆分查询。候选覆盖率回答「正确图有没有进前 K」，重排结果回答「进了前 K 能否排到前面」。在多正例设置中单独记录正例覆盖与 mAP@K。","links":["context-map","ma-map"]}
+  ]
+}

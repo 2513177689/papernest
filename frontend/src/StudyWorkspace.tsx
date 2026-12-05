@@ -13,8 +13,9 @@ import './study.css';
 
 export type StudyEntry = {paper?:Paper; collection?:string};
 type Overview = {id:string; name:string; paper_ids:string[]; updated:string};
-type ListedBoard = Overview & {card_count:number};
-type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; detached_note_ids?:string[]; selected?:string};
+type ListedBoard = Overview & {card_count:number; example?:string};
+type StudyExample = {id:string; name:string; description:string; paper_count:number; card_count:number; installed:boolean};
+type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; detached_note_ids?:string[]; selected?:string; example?:string};
 type Doc = {paper:Paper; notes:Note[]};
 type Location = {id:string; position:Position; hash:string};
 type Layout = 'split'|'document'|'map';
@@ -34,6 +35,8 @@ function StudyDialog({title, close, children}:{title:string; close:()=>void; chi
 
 export default function StudyWorkspace({entry, back, onFocus}:{entry:StudyEntry; back?:()=>void; onFocus:(open:boolean)=>void}) {
   const [boards,setBoards]=useState<ListedBoard[]>();
+  const [examples,setExamples]=useState<StudyExample[]>([]);
+  const [openingExample,setOpeningExample]=useState('');
   const [board,setBoard]=useState<Board>();
   const [name,setName]=useState((entry.collection || entry.paper?.title || '').slice(0,100));
   const [query,setQuery]=useState('');
@@ -42,7 +45,10 @@ export default function StudyWorkspace({entry, back, onFocus}:{entry:StudyEntry;
 
   function refresh() {
     setError('');
-    void api<ListedBoard[]>(boardApi).then(setBoards).catch(err=>setError(errorText(err)));
+    void Promise.all([api<ListedBoard[]>(boardApi),api<StudyExample[]>('/study-examples')]).then(([personal,samples])=>{
+      setBoards(personal.filter(item=>!item.example));
+      setExamples(samples);
+    }).catch(err=>setError(errorText(err)));
   }
   useEffect(refresh,[]);
   const open=Boolean(board);
@@ -72,7 +78,17 @@ export default function StudyWorkspace({entry, back, onFocus}:{entry:StudyEntry;
     finally {setBusy(false);}
   }
 
-  if(board) return <OpenStudy key={board.id} initial={board} initialPaper={entry.paper?.id}
+  async function openExample(example:StudyExample) {
+    setBusy(true);
+    setOpeningExample(example.id);
+    setError('');
+    try {setBoard(await api<Board>('/study-examples/'+example.id,'POST'));}
+    catch(err) {setError(errorText(err));}
+    finally {setBusy(false);setOpeningExample('');}
+  }
+
+  if(board) return <OpenStudy key={board.id} initial={board}
+    initialPaper={entry.paper&&board.paper_ids.includes(entry.paper.id)?entry.paper.id:undefined}
     back={()=>{setBoard(undefined);refresh();}}/>;
 
   const visible=boards?.filter(item=>item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
@@ -91,6 +107,21 @@ export default function StudyWorkspace({entry, back, onFocus}:{entry:StudyEntry;
       {entry.paper && <small>当前论文会加入专题</small>}
     </form>
     {error && <div className="alert" role="alert">{error}<button onClick={refresh}>重试</button></div>}
+    {examples.length>0&&<section aria-label="参考样例">
+      <header className="study-start-list-head"><h2>参考样例</h2></header>
+      <div className="study-example-list">{examples.map(example=><article key={example.id} className="study-example">
+        <span className="study-overview-icon"><BookOpen size={19}/></span>
+        <h3>{example.name}</h3>
+        <p>{example.description}</p>
+        <footer>
+          <span>{example.paper_count} 篇原文 · {example.card_count} 张卡片</span>
+          <button disabled={busy} aria-label={(example.installed?'打开样例 ':'下载并打开样例 ')+example.name}
+            onClick={()=>void openExample(example)}>
+            {openingExample===example.id?<><LoaderCircle size={15} className="spin"/>正在载入</>:example.installed?'打开样例':'下载并打开'}
+          </button>
+        </footer>
+      </article>)}</div>
+    </section>}
     <section aria-label="我的学习专题">
       <header className="study-start-list-head">
         <h2>我的专题 {boards&&<small>{boards.length}</small>}</h2>
@@ -140,6 +171,8 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
   const [searching,setSearching]=useState(false);
   const [renaming,setRenaming]=useState(false);
   const [removing,setRemoving]=useState<string>();
+  const [removeNote,setRemoveNote]=useState(false);
+  const [deletedNotes,setDeletedNotes]=useState<string[]>([]);
   const [title,setTitle]=useState('');
   const [body,setBody]=useState('');
   const [parent,setParent]=useState('');
@@ -169,8 +202,8 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
     const {paper,notes}=documentData;
     const all=new Map(notes.map(note=>[note.id,note]));
     for(const item of board.cards) if(item.source?.paper_id===paper.id) all.set(item.source.id,item.source);
-    return [...all.values()].filter(note=>note.file_hash===paper.pdf_hash);
-  },[documentData,board.cards]);
+    return [...all.values()].filter(note=>note.file_hash===paper.pdf_hash && !deletedNotes.includes(note.id));
+  },[documentData,board.cards,deletedNotes]);
 
   useEffect(()=>{
     const media=window.matchMedia('(max-width: 760px)');
@@ -438,13 +471,14 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
           </div>
         </div>
         <StudyMap name={board.name} cards={board.cards} selected={selected} focus={focus} choose={choose} add={()=>edit('new')}
-          sourceLabel={sourceName} moveCard={moveCard} movingBlocked={busy}/>
+          sourceLabel={sourceName} moveCard={moveCard} movingBlocked={busy}
+          initialCollapsed={board.example ? initial.cards.filter(item=>!item.parent).slice(1).map(item=>item.id) : undefined}/>
         {card ? <div className="study-inspector">
           <div className="study-inspector-head">
             <div><small>{source?'论文摘录':'专题笔记'}</small><h3>{card.title}</h3></div>
             <div className="study-inspector-actions">
               <button onClick={()=>edit('edit')}><Pencil size={14}/>编辑卡片</button>
-              <button className="danger" aria-label="删除节点" title="从导图删除节点" onClick={()=>{setDialogError('');setRemoving(card.id);}}>
+              <button className="danger" aria-label="删除节点" title="从导图删除节点" onClick={()=>{setDialogError('');setRemoveNote(false);setRemoving(card.id);}}>
                 <Trash2 size={14}/>删除
               </button>
             </div>
@@ -517,11 +551,20 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
     {toRemove&&<StudyDialog title="删除导图节点" close={()=>{if(!busy)setRemoving(undefined);}}>
       <p>从导图中删除「{toRemove.title}」？</p>
       {movingChildren>0&&<p>{movingChildren} 个直接子节点会提升到这张卡片原来的层级。</p>}
-      {toRemove.source&&<p>原文中的 PDF 标注和阅读笔记会保留。</p>}
+      {toRemove.source&&<label className="check study-remove-note">
+        <input type="checkbox" checked={removeNote} disabled={busy} onChange={e=>setRemoveNote(e.target.checked)}/>
+        <span>同时删除关联的阅读笔记和 PDF 标注<small>如果其他专题引用了这条笔记，对应卡片也会失去标注链接。</small></span>
+      </label>}
       {dialogError&&<p role="alert">{dialogError}</p>}
       <div className="study-remove-actions">
         <button autoFocus disabled={busy} onClick={()=>setRemoving(undefined)}>取消</button>
-        <button className="study-confirm-delete" disabled={busy} onClick={()=>void change({operation:'delete_card',card_id:toRemove.id},()=>{
+        <button className="study-confirm-delete" disabled={busy} onClick={()=>void change({operation:'delete_card',card_id:toRemove.id,delete_note:removeNote},()=>{
+          if(removeNote && toRemove.source) {
+            const id=toRemove.source.id;
+            setDeletedNotes(previous=>[...previous,id]);
+            if(active===id) setActive('');
+            setUnlinked(previous=>previous.filter(value=>value!==id));
+          }
           setRemoving(undefined);
           setSelected(toRemove.parent ?? '');
           setFocus(null);

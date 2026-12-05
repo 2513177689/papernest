@@ -41,12 +41,12 @@ def merge_paper(paper):
                                    for entry in [base]+paper.get('source_links',[])}.values())
     identities=paper.get('source_keys',{})
     title=lambda p:re.sub(r'\W+','',p.get('title','').lower())
-    old=next((p for p in db.all_rows('papers') if
+    old=next((p for p in db.all_rows('papers') if not p.get('study_example') and (
         p['id']==paper['id'] or any(p.get('source_keys',{}).get(k)==v for k,v in identities.items()) or
         (paper['doi'] and normalize_doi(p.get('doi'))==paper['doi']) or
         (paper['arxiv_id'] and p.get('arxiv_id')==paper['arxiv_id']) or
         (len(title(paper))>20 and title(paper)==title(p) and
-         (set(p.get('authors',[]))&set(paper.get('authors',[]))))),None)
+         (set(p.get('authors',[]))&set(paper.get('authors',[])))))),None)
     if old:
         if paper.get('abstract') and paper['abstract']!=old.get('abstract'):
             old['summary']=None

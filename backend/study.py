@@ -41,7 +41,7 @@ def _present(conn, board):
 def list_boards():
     return [
         {key: board[key] for key in ('id', 'name', 'paper_ids', 'updated')}
-        | {'card_count': len(board['cards'])}
+        | {'card_count': len(board['cards']), 'example': board.get('example','')}
         for board in sorted(db.all_rows('study_boards'), key=lambda item: item['updated'], reverse=True)
     ]
 
@@ -150,7 +150,9 @@ def _move_card(ordered, cards, card, values):
         ordered.insert(index + (placement == 'after'), card)
 
 
-def _delete_card(board, card):
+def _delete_card(conn, board, card, delete_note):
+    if not isinstance(delete_note, bool):
+        raise ValueError('请选择是否同时删除阅读笔记。')
     card_id = card['id']
     children = [item for item in board['cards'] if item['parent'] == card_id]
     child_ids = {child['id'] for child in children}
@@ -165,8 +167,11 @@ def _delete_card(board, card):
         elif item['id'] not in child_ids:
             remaining.append(item)
     board['cards'] = remaining
-    if card.get('note_id'):
-        board.setdefault('detached_note_ids', []).append(card['note_id'])
+    if note_id := card.get('note_id'):
+        if delete_note:
+            conn.execute('DELETE FROM notes WHERE id=?', (note_id,))
+        else:
+            board.setdefault('detached_note_ids', []).append(note_id)
 
 
 def edit(bid, values, annotation=None):
@@ -191,7 +196,7 @@ def edit(bid, values, annotation=None):
             if not card:
                 raise HTTPException(404, '卡片不存在。')
             if operation == 'delete_card':
-                _delete_card(board, card)
+                _delete_card(conn, board, card, values.get('delete_note', False))
             elif operation == 'move_card':
                 _move_card(board['cards'], cards, card, values)
                 selected = card['id']

@@ -1,5 +1,6 @@
 """Regression checks for the v2 contracts that connect the browser and storage."""
 import json
+import hashlib
 import io
 import sqlite3
 import zipfile
@@ -7,7 +8,7 @@ import zipfile
 import pymupdf
 from tests.test_core import client
 
-from backend import ai, db, discovery, paper_search, research_tools, sources
+from backend import ai, db, discovery, paper_search, research_tools, sources, study_examples
 
 
 def article(client):
@@ -82,8 +83,46 @@ def test_study_board_links_two_pdfs_and_keeps_annotations_consistent(client, tmp
     assert client.get('/api/notes', params={'paper_id':second['id']}).json()[0]['id'] == note_id
     attached = client.patch(url, json={'operation':'add_card','note_id':note_id}).json()
     assert attached['detached_note_ids'] == [] and attached['cards'][-1]['source']['id'] == note_id
-    assert client.delete('/api/notes/'+note_id).is_success
-    assert client.get(url).json()['cards'][-1]['source'] is None
+    assert client.patch(url, json={'operation':'delete_card','card_id':attached['selected'],'delete_note':True}).is_success
+    assert client.get('/api/notes', params={'paper_id':second['id']}).json() == []
+
+
+def test_study_example_installs_once_with_real_pdf_anchors(client, monkeypatch, tmp_path):
+    with pymupdf.open() as document:
+        document.new_page().insert_text((50,90),'Verified example excerpt.')
+        content = document.tobytes()
+    url = 'https://example.org/paper.pdf'
+    digest = hashlib.sha256(content).hexdigest()
+    template = {
+        'id':'fixture','name':'Sample board','description':'Compare source evidence.',
+        'papers':[{'id':'one','label':'Paper','title':'Source paper','authors':['Example Author'],'year':2025,
+                   'venue':'Fixture','summary':'A paper for the workflow.','url':url,'pdf_url':url,'sha256':digest}],
+        'cards':[{'id':'root','title':'Read first'},{'id':'text','title':'Text','parent':'root','body':'Evidence note',
+                 'anchor':{'paper':'one','page':1,'find':'Verified example excerpt.'}},
+                 {'id':'figure','title':'Box','parent':'root','anchor':{'paper':'one','page':1,'box':[.1,.2,.4,.3]}}],
+    }
+    path = tmp_path / 'example.json'
+    path.write_text(json.dumps(template),encoding='utf-8')
+    monkeypatch.setattr(study_examples,'CONTENT',tmp_path)
+    downloads = []
+
+    async def download(link):
+        downloads.append(link)
+        return content
+
+    monkeypatch.setattr(sources,'download_public',download)
+    assert client.get('/api/study-examples').json()[0]['installed'] is False
+    sample_url = '/api/study-examples/fixture'
+    installed = client.post(sample_url).json()
+    assert len(installed['cards']) == 3 and len(installed['papers']) == 1
+    assert installed['cards'][1]['source']['text'] == 'Evidence note'
+    assert installed['cards'][1]['source']['rects'][0]['w'] > 0
+    assert installed['cards'][2]['source']['kind'] == 'area'
+    paper_id = installed['papers'][0]['id']
+    assert client.get(f'/api/papers/{paper_id}/pdf').content == content
+    assert client.post(sample_url).json() == installed and downloads == [url]
+    assert client.get('/api/study-examples').json()[0]['installed'] is True
+    assert all(paper['id']!=paper_id for paper in client.get('/api/papers?view=library').json())
 
 
 def test_study_board_moves_branches_and_persists_sibling_order(client):

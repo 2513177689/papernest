@@ -50,10 +50,11 @@ function pinch(points: Map<number, Point>) {
   return {x:(a.x+b.x)/2, y:(a.y+b.y)/2, distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
 }
 
-export default function StudyMap({name, cards, selected, focus, choose, add, sourceLabel, moveCard, movingBlocked}: {
+export default function StudyMap({name, cards, selected, focus, choose, add, sourceLabel, moveCard, movingBlocked, initialCollapsed}: {
   name:string; cards:StudyCard[]; selected:string; focus:StudyFocus|null;
   choose:(id:string)=>void; add:()=>void; sourceLabel:(note:Note)=>string;
   moveCard:(id:string,target:CardDrop)=>void; movingBlocked:boolean;
+  initialCollapsed?:string[];
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -61,7 +62,7 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
   const pointers = useRef(new Map<number, Point>());
   const [percent, setPercent] = useState(100);
   const [dragging, setDragging] = useState(false);
-  const [folded, setFolded] = useState(new Set<string>());
+  const [folded, setFolded] = useState(()=>new Set(initialCollapsed));
   const lastFocus = useRef<number | undefined>(undefined);
   const fitted = useRef(false);
   const {nodes, edges, links} = useMemo(() => places(cards,folded), [cards,folded]);
