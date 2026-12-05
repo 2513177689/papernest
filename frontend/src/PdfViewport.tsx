@@ -13,7 +13,6 @@ export type PdfView = {
   jumpRegion: (page: number, box: Box) => void;
   jumpText: (page: number, quote: string) => void;
   anchor: (segment: Segment) => DOMRect | null;
-  preview: (page: number, box: Box) => Promise<string>;
 };
 export type SelectedText = {quote: string; segments: Segment[]; anchor: Segment};
 type Props = {
@@ -293,19 +292,6 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
         }
       }
       textFrame.current=requestAnimationFrame(locate);
-    },
-    async preview(page, box) {
-      if (!pdf || box.w <= 0 || box.h <= 0) throw new Error('PDF 正在加载。');
-      const source = await pdf.getPage(page);
-      const original = source.getViewport({scale:1});
-      const scale = Math.min(480 / (box.w * original.width), 250 / (box.h * original.height), 2.5);
-      const view = source.getViewport({scale});
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.ceil(view.width * box.w));
-      canvas.height = Math.max(1, Math.ceil(view.height * box.h));
-      await source.render({canvasContext:canvas.getContext('2d')!, viewport:view,
-        transform:[1, 0, 0, 1, -view.width * box.x, -view.height * box.y]}).promise;
-      return canvas.toDataURL('image/png');
     },
     anchor(segment) {
       const view = viewport.current?.getBoundingClientRect();

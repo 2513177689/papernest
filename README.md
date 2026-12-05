@@ -6,7 +6,7 @@ PaperNest 是在本机运行的个人论文发现与阅读工作台，提供方�
 
 Local-first paper discovery and reading workspace with personalized recommendations, AI summaries, PDF annotations, learning resources, and Zotero integration.
 
-当前文档对应 **第二版专题工作台开发分支 `codex/papernest-study-workspace`**。既有发布标签为 **v0.2.0**。主要界面为中文，适合个人研究与学习。无需模型密钥即可使用基础功能。
+当前文档对应 **主分支 `main` 的第二版专题工作台**。既有发布标签为 **v0.2.0**。主要界面为中文，适合个人研究与学习。无需模型密钥即可使用基础功能。
 
 第二版加入连续 PDF 阅读、独立滚动侧栏、划词翻译、双向笔记、主动检索与订阅、每日清单、文献图谱与可编辑导图。专题工作台支持多篇 PDF 与导图双向定位、框选、节点样式和参考样例，也有账号隔离与研究小组。安装、数据迁移和重构注意点见 [开发交接手册](docs/交接手册.md)，此前的运行记录见 [第二版运行与验收](docs/v2-运行与验收.md)。
 
@@ -67,7 +67,7 @@ Local-first paper discovery and reading workspace with personalized recommendati
 下载本仓库 ZIP 并解压，或执行：
 
 ```bash
-git clone --branch codex/papernest-study-workspace https://github.com/2513177689/papernest.git
+git clone --branch main https://github.com/2513177689/papernest.git
 cd papernest
 ```
 

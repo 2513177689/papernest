@@ -122,9 +122,15 @@ def _add_card(conn, board, cards, values, annotation):
             return duplicate['id']
         if annotation is not None:
             db.insert_note(conn, annotation)
-        fallback = source.get('quote') or source.get('text') or f"第 {source['page']} 页框选"
-    else:
-        fallback = ''
+    return _append_card(board, cards, values, parent, source)
+
+
+def _append_card(board, cards, values, parent, source):
+    fallback = ''
+    if source:
+        fallback = source.get('quote') or source.get('text') or (
+            '框选截图' if source.get('kind') == 'area' else '阅读笔记'
+        )
     title = _required_text(values.get('title') or ' '.join(fallback.split())[:80], '请输入 1–160 字的卡片标题。', 160)
     card = {'id': db.uid(), 'parent': parent, 'title': title, 'body': _card_body(values),
             'links': _card_links(cards, values.get('links', []))}
@@ -135,6 +141,27 @@ def _add_card(conn, board, cards, values, annotation):
             removed.remove(source['id'])
     board['cards'].append(card)
     return card['id']
+
+
+def _import_notes(conn, board, cards, values):
+    paper_id = values.get('paper_id')
+    if paper_id not in board['paper_ids']:
+        raise ValueError('请先把原文加入当前专题。')
+    parent = _card_parent(cards, values.get('parent'))
+    ids = values.get('note_ids')
+    if not isinstance(ids, list) or not ids or any(not isinstance(nid, str) for nid in ids):
+        raise ValueError('请选择要导入的阅读笔记。')
+    notes = {row['id']: json.loads(row['data']) for row in conn.execute(
+        'SELECT id,data FROM notes WHERE paper_id=?', (paper_id,)
+    )}
+    if any(nid not in notes for nid in ids):
+        raise ValueError('部分笔记已删除或不属于这篇论文，请重新打开导入窗口。')
+    linked = {card.get('note_id') for card in cards.values()}
+    imported = [
+        _append_card(board, cards, {}, parent, notes[nid])
+        for nid in dict.fromkeys(ids) if nid not in linked
+    ]
+    return imported
 
 
 def _move_card(ordered, cards, card, values):
@@ -194,6 +221,7 @@ def edit(bid, values, annotation=None):
         board = _load(conn, bid)
         cards = {card['id']: card for card in board['cards']}
         selected = None
+        imported = []
         if operation == 'add_paper':
             pid = values.get('paper_id')
             if not conn.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone():
@@ -204,6 +232,9 @@ def edit(bid, values, annotation=None):
             board['name'] = _required_text(values.get('name'), '请输入 1–100 字的专题名称。', 100)
         elif operation == 'add_card':
             selected = _add_card(conn, board, cards, values, annotation)
+        elif operation == 'import_notes':
+            imported = _import_notes(conn, board, cards, values)
+            selected = imported[0] if imported else None
         elif operation == 'style_node':
             card_id = values.get('card_id')
             style = node_style(values.get('style'))
@@ -233,4 +264,6 @@ def edit(bid, values, annotation=None):
 
         board['updated'] = db.now()
         conn.execute('UPDATE study_boards SET data=? WHERE id=?', (json.dumps(board, ensure_ascii=False), bid))
-        return _present(conn, board) | {'selected': selected}
+        return _present(conn, board) | {'selected': selected} | (
+            {'imported_count': len(imported)} if operation == 'import_notes' else {}
+        )

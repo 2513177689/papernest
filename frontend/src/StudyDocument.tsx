@@ -8,11 +8,11 @@ import type {PdfView, Position} from './PdfViewport';
 export type AnnotationDraft = {kind:'text'|'area'; quote:string; segments:Segment[]};
 export type Arrival = ({note:Note} | {position:Position}) & {sequence:number};
 
-export default function StudyDocument({paper, notes, active, arrival, initial, record, initialZoom, recordZoom, select, pick, previewSource, preview, reload, areaSelection}: {
+export default function StudyDocument({paper, notes, active, arrival, initial, record, initialZoom, recordZoom, select, pick, reload, areaSelection}: {
   paper:Paper; notes:Note[]; active:string; arrival?:Arrival; initial?:Position;
   record:(position:Position)=>void; select:(draft:AnnotationDraft|null)=>void; pick:(ids:string[])=>void;
   initialZoom?:number; recordZoom:(zoom:number)=>void;
-  previewSource?:Note; preview:(image:string)=>void; reload:()=>Promise<void>;
+  reload:()=>Promise<void>;
   areaSelection?:Segment;
 }) {
   const doc = useRef<PdfView>(null);
@@ -60,15 +60,6 @@ export default function StudyDocument({paper, notes, active, arrival, initial, r
     else if(entry.quote) doc.current?.jumpText(entry.page,entry.quote);
     else if(entry.page) doc.current?.jump(entry.page);
   },[ready,arrival,paper.pdf_hash]);
-
-  useEffect(()=>{
-    if(!ready || !previewSource || previewSource.file_hash!==paper.pdf_hash) return;
-    const box=noteSegments(previewSource)[0]?.rects[0];
-    if(!box) return;
-    let current=true;
-    void doc.current?.preview(previewSource.page,box).then(image=>{if(current) preview(image);}).catch(()=>{});
-    return ()=>{current=false;};
-  },[ready,previewSource?.id,paper.pdf_hash]);
 
   function jump(target:number) {
     if(Number.isFinite(target) && count) doc.current?.jump(Math.max(1, Math.min(count,Math.floor(target))),0);

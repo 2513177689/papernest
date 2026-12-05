@@ -14,9 +14,9 @@ const EDGE=32;
 const edgeSpeed=(position:number,length:number)=>position<EDGE
   ? Math.min(13,(EDGE-position)*.36) : position>length-EDGE ? -Math.min(13,(position-length+EDGE)*.36) : 0;
 
-export function useStudyCardDrag({surface,cards,blocked,pan,onDrop}:{
+export function useStudyCardDrag({surface,cards,blocked,pan,onDrop,onMiss}:{
   surface:RefObject<HTMLDivElement|null>; cards:Card[]; blocked:boolean;
-  pan:(dx:number,dy:number)=>void; onDrop:(id:string,drop:CardDrop)=>void;
+  pan:(dx:number,dy:number)=>void; onDrop:(id:string,drop:CardDrop)=>void; onMiss:()=>void;
 }) {
   const ghost=useRef<HTMLDivElement>(null);
   const gesture=useRef<Gesture|null>(null);
@@ -74,11 +74,14 @@ export function useStudyCardDrag({surface,cards,blocked,pan,onDrop}:{
     e.currentTarget.setPointerCapture(e.pointerId);
     timeout.current=window.setTimeout(()=>{
       if(gesture.current!==press || !press.holding) return;
-      press.active=true;
-      suppression.current=card.id;
-      setDragged(card);
-      frame.current=requestAnimationFrame(tick);
+      activate(press);
     },HOLD_MS);
+  }
+  function activate(press:Gesture) {
+    press.active=true;
+    suppression.current=press.card.id;
+    setDragged(press.card);
+    frame.current=requestAnimationFrame(tick);
   }
   function move(e:ReactPointerEvent<HTMLButtonElement>) {
     const press=gesture.current;
@@ -88,6 +91,7 @@ export function useStudyCardDrag({surface,cards,blocked,pan,onDrop}:{
       press.holding=false;
       suppression.current=press.card.id;
       window.clearTimeout(timeout.current);
+      if(e.pointerType==='mouse') activate(press);
     }
   }
   function cancel() {
@@ -108,6 +112,7 @@ export function useStudyCardDrag({surface,cards,blocked,pan,onDrop}:{
     const target=press.active&&commit?candidate({x:e.clientX,y:e.clientY},press.card):null;
     cancel();
     if(target) onDrop(press.card.id,target);
+    else if(press.active&&commit) onMiss();
   }
   function consumeClick(id:string,detail:number) {
     if(!detail || suppression.current!==id) return false;

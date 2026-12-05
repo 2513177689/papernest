@@ -63,6 +63,9 @@ def test_study_board_links_two_pdfs_and_keeps_annotations_consistent(client, tmp
     assert client.patch(url, json={'operation':'edit_card','card_id':parent,'title':'Methods',
                                    'parent':child['id']}).status_code == 400
     note_id = child['source']['id']
+    crop = client.get(f'/api/notes/{note_id}/preview')
+    assert crop.is_success and crop.headers['content-type'] == 'image/png'
+    assert max(pymupdf.Pixmap(crop.content).width, pymupdf.Pixmap(crop.content).height) <= 642
     duplicate = client.patch(url, json={'operation':'add_card','note_id':note_id}).json()
     assert duplicate['selected'] == child['id'] and len(duplicate['cards']) == 2
     archive = zipfile.ZipFile(io.BytesIO(client.get('/api/backup').content))
@@ -85,6 +88,24 @@ def test_study_board_links_two_pdfs_and_keeps_annotations_consistent(client, tmp
     assert attached['detached_note_ids'] == [] and attached['cards'][-1]['source']['id'] == note_id
     assert client.patch(url, json={'operation':'delete_card','card_id':attached['selected'],'delete_note':True}).is_success
     assert client.get('/api/notes', params={'paper_id':second['id']}).json() == []
+    assert client.get(f'/api/notes/{note_id}/preview').status_code == 404
+
+
+def test_import_reading_notes_is_atomic_and_keeps_original_content(client):
+    paper = article(client)
+    note = client.post('/api/notes', json={'paper_id':paper['id'], 'text':'My original reading note'}).json()
+    board = client.post('/api/study-boards', json={'name':'Study', 'paper_ids':[paper['id']]}).json()
+    url = '/api/study-boards/' + board['id']
+    operation = {'operation':'import_notes','paper_id':paper['id'],'note_ids':[note['id'], 'missing']}
+    assert client.patch(url, json=operation).status_code == 400
+    assert not client.get(url).json()['cards']
+    operation['note_ids'] = [note['id'], note['id']]
+    added = client.patch(url, json=operation).json()
+    assert added['imported_count'] == 1
+    assert added['cards'][0]['source']['text'] == note['text']
+    assert added['cards'][0]['source']['page'] == 0
+    assert client.patch(url, json=operation).json()['imported_count'] == 0
+    assert len(client.get('/api/notes', params={'paper_id':paper['id']}).json()) == 1
 
 
 def test_study_example_installs_once_with_real_pdf_anchors(client, monkeypatch, tmp_path):

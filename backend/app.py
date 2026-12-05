@@ -8,6 +8,7 @@ import secrets
 import tempfile
 import zipfile
 import httpx
+import pymupdf
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -375,7 +376,7 @@ async def ask(pid:str,request:Request):
     if not text.strip():raise ValueError('请先选中文字或输入问题。')
     page=int(values.get('page',1));pages=p.get('pages',[])
     selected={page}
-    if action=='translate':
+    if action in ('translate', 'explain'):
         if 'file_hash' in values and values['file_hash']!=p.get('pdf_hash'):
             raise ValueError('PDF 已更换，请重新选择文字。')
         incoming=values.get('pages',[])
@@ -427,6 +428,37 @@ async def note_post(request:Request):
     with db.connect() as conn:
         db.insert_note(conn, item)
     return item
+
+
+@app.get('/api/notes/{nid}/preview')
+async def note_preview(nid: str):
+    with db.connect() as conn:
+        row = conn.execute('SELECT data FROM notes WHERE id=?', (nid,)).fetchone()
+    note = json.loads(row['data']) if row else {}
+    if note.get('kind') != 'area' or not note.get('rects'):
+        raise HTTPException(404, '这条笔记没有截图。')
+    paper = paper_or_404(note['paper_id'])
+    if not paper.get('pdf_file') or note['file_hash'] != paper.get('pdf_hash'):
+        raise HTTPException(404, '找不到标注对应的 PDF 版本。')
+    path = db.paper_dir() / Path(paper['pdf_file']).name
+    try:
+        with pymupdf.open(path) as document:
+            page = document[note['page'] - 1]
+            bounds = page.rect
+            box = note['rects'][0]
+            clip = pymupdf.Rect(
+                bounds.x0 + box['x'] * bounds.width,
+                bounds.y0 + box['y'] * bounds.height,
+                bounds.x0 + (box['x'] + box['w']) * bounds.width,
+                bounds.y0 + (box['y'] + box['h']) * bounds.height,
+            ) & bounds
+            if clip.is_empty:
+                raise ValueError('empty crop')
+            scale = min(3, 640 / max(clip.width, clip.height))
+            image = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip).tobytes('png')
+    except (OSError, ValueError, RuntimeError, IndexError, KeyError):
+        raise HTTPException(404, '截图暂不可用。') from None
+    return Response(image, media_type='image/png')
 
 
 def validated_note(v, p):
