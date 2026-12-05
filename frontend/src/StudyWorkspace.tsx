@@ -1,0 +1,486 @@
+import {useEffect, useMemo, useRef, useState} from 'react';
+import type {CSSProperties, ReactNode} from 'react';
+import {ArrowLeft, BookOpen, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, Pencil, Plus, Scan, Search, SplitSquareHorizontal, X} from 'lucide-react';
+import {api} from './api';
+import type {Note, Paper} from './api';
+import type {Position} from './PdfViewport';
+import StudyDocument from './StudyDocument';
+import type {AnnotationDraft, Arrival} from './StudyDocument';
+import StudyMap from './StudyMap';
+import type {StudyCard} from './StudyMap';
+import ReadingMarkdown from './ReadingMarkdown';
+import './study.css';
+
+export type StudyEntry = {paper?:Paper; collection?:string};
+type Overview = {id:string; name:string; paper_ids:string[]; updated:string};
+type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; selected?:string};
+type Doc = {paper:Paper; notes:Note[]};
+type Location = {id:string; position:Position; hash:string};
+type Layout = 'split'|'document'|'map';
+const inks = [['mint','薄荷绿'],['sky','雾蓝'],['lavender','淡紫'],['rose','蔷薇粉'],['amber','杏黄']];
+const errorText = (error:unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
+const boardApi = '/study-boards';
+
+function StudyDialog({title, close, children}:{title:string; close:()=>void; children:ReactNode}) {
+  const ref=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{ref.current?.showModal();},[]);
+  return <dialog className="study-dialog" ref={ref} aria-label={title} onCancel={e=>{e.preventDefault();close();}}>
+    <header><h3>{title}</h3><button className="icon-button" aria-label="关闭" onClick={close}><X size={17}/></button></header>
+    {children}
+  </dialog>;
+}
+
+export default function StudyWorkspace({entry, back}:{entry:StudyEntry; back:()=>void}) {
+  const [boards,setBoards]=useState<Overview[]>();
+  const [board,setBoard]=useState<Board>();
+  const [name,setName]=useState((entry.collection || entry.paper?.title || '').slice(0,100));
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+
+  function refresh() {
+    setError('');
+    void api<Overview[]>(boardApi).then(setBoards).catch(err=>setError(errorText(err)));
+  }
+  useEffect(refresh,[]);
+
+  async function enter(id?:string) {
+    setBusy(true);
+    setError('');
+    try {
+      if(id) {
+        let next=await api<Board>(boardApi+'/'+id);
+        if(entry.paper && !next.paper_ids.includes(entry.paper.id)) {
+          next=await api<Board>(boardApi+'/'+id,'PATCH',{operation:'add_paper',paper_id:entry.paper.id});
+        }
+        setBoard(next);
+      } else {
+        const papers=entry.collection
+          ? await api<Paper[]>('/papers?view=library&collection='+encodeURIComponent(entry.collection))
+          : entry.paper ? [entry.paper] : [];
+        setBoard(await api<Board>(boardApi,'POST',{name,paper_ids:papers.map(paper=>paper.id)}));
+      }
+    } catch(err) {setError(errorText(err));}
+    finally {setBusy(false);}
+  }
+
+  if(board) return <OpenStudy key={board.id} initial={board} initialPaper={entry.paper?.id}
+    back={()=>{setBoard(undefined);refresh();}}/>;
+
+  return <section className="study-start">
+    <button className="text-button" onClick={back}><ArrowLeft size={16}/>返回{entry.paper?'论文阅读':'论文库'}</button>
+    <div className="study-start-head">
+      <span className="study-start-icon"><GitBranch size={24}/></span>
+      <h1>专题导图</h1>
+      <p>打开一张导图，把多篇论文的摘录、图表和研究笔记放在一起。</p>
+    </div>
+    <form className="study-start-create" onSubmit={e=>{e.preventDefault();void enter();}}>
+      <label>新专题名称<input aria-label="新专题名称" required maxLength={100} value={name} placeholder="例如：组合图像检索"
+        onChange={e=>setName(e.target.value)}/></label>
+      <button className="primary" disabled={busy || !name.trim()}><Plus size={16}/>创建专题</button>
+      {entry.collection && <small>创建时导入「{entry.collection}」里的论文</small>}
+      {entry.paper && <small>当前论文会加入专题</small>}
+    </form>
+    {error && <div className="alert" role="alert">{error}<button onClick={refresh}>重试</button></div>}
+    <div className="study-start-list">
+      {boards?.map(item=><button key={item.id} disabled={busy} onClick={()=>void enter(item.id)}
+        aria-label={(entry.paper&&!item.paper_ids.includes(entry.paper.id)?'加入论文并打开 ':'打开专题 ')+item.name}>
+        <GitBranch size={18}/><span><strong>{item.name}</strong><small>{item.paper_ids.length} 篇论文</small></span>
+        {entry.paper&&!item.paper_ids.includes(entry.paper.id)&&<Plus size={16}/>}
+      </button>)}
+      {!boards && !error && <p className="loading-line"><LoaderCircle size={16} className="spin"/> 正在读取专题</p>}
+    </div>
+  </section>;
+}
+
+function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:string; back:()=>void}) {
+  const [board,setBoard]=useState(initial);
+  const [paperId,setPaperId]=useState(initialPaper || initial.papers[0]?.id || '');
+  const [article,setArticle]=useState<Doc>();
+  const [arrival,setArrival]=useState<Arrival>();
+  const [selected,setSelected]=useState('');
+  const [focus,setFocus]=useState<{id:string;sequence:number}|null>(null);
+  const [active,setActive]=useState('');
+  const [draft,setDraft]=useState<AnnotationDraft|null>(null);
+  const [draftParent,setDraftParent]=useState('');
+  const [ink,setInk]=useState('mint');
+  const [unlinked,setUnlinked]=useState<string[]>([]);
+  const [preview,setPreview]=useState('');
+  const [wide,setWide]=useState(()=>!window.matchMedia('(max-width: 760px)').matches);
+  const [layout,setLayout]=useState<Layout>('split');
+  const [narrowPane,setNarrowPane]=useState<'document'|'map'>('document');
+  const [editor,setEditor]=useState<false|'new'|'edit'>(false);
+  const [picker,setPicker]=useState(false);
+  const [searching,setSearching]=useState(false);
+  const [renaming,setRenaming]=useState(false);
+  const [title,setTitle]=useState('');
+  const [body,setBody]=useState('');
+  const [parent,setParent]=useState('');
+  const [links,setLinks]=useState<string[]>([]);
+  const [library,setLibrary]=useState<Paper[]>();
+  const [query,setQuery]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [dialogError,setDialogError]=useState('');
+  const [ratio,setRatio]=useState(50);
+  const [loadVersion,setLoadVersion]=useState(0);
+  const [history,setHistory]=useState<Location[]>([]);
+  const cache=useRef(new Map<string,Doc>());
+  const locations=useRef(new Map<string,Location>());
+  const zooms=useRef(new Map<string,number>());
+  const tabs=useRef<HTMLElement>(null);
+  const counter=useRef(0);
+  const split=useRef<HTMLDivElement>(null);
+  const lock=useRef(false);
+  const shown=wide?layout:layout==='split'?narrowPane:layout;
+  const documentData=article?.paper.id===paperId ? article : undefined;
+  const papers=useMemo(()=>new Map(board.papers.map(paper=>[paper.id,paper])),[board.papers]);
+  const linked=useMemo(()=>new Map(board.cards.filter(card=>card.note_id).map(card=>[card.note_id!,card])),[board.cards]);
+  const card=board.cards.find(item=>item.id===selected);
+  const activeNotes=useMemo(()=>{
+    if (!documentData) return [];
+    const {paper,notes}=documentData;
+    const all=new Map(notes.map(note=>[note.id,note]));
+    for(const item of board.cards) if(item.source?.paper_id===paper.id) all.set(item.source.id,item.source);
+    return [...all.values()].filter(note=>note.file_hash===paper.pdf_hash);
+  },[documentData,board.cards]);
+
+  useEffect(()=>{
+    const media=window.matchMedia('(max-width: 760px)');
+    const update=()=>setWide(!media.matches);
+    media.addEventListener('change',update);
+    return ()=>media.removeEventListener('change',update);
+  },[]);
+  useEffect(()=>{
+    if(!paperId) return;
+    let current=true;
+    const cached=cache.current.get(paperId);
+    setArticle(cached);
+    Promise.all([api<Paper>('/papers/'+paperId),api<Note[]>('/notes?paper_id='+paperId)])
+      .then(([paper,notes])=>{
+        if(!current) return;
+        const next={paper,notes};
+        cache.current.set(paperId,next);
+        setArticle(next);
+      }).catch(err=>{if(current) setError(errorText(err));});
+    return ()=>{current=false;};
+  },[paperId,loadVersion]);
+  useEffect(()=>{
+    tabs.current?.querySelector('[aria-current=page]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  },[paperId]);
+
+  function reveal(side:'document'|'map') {
+    setNarrowPane(side);
+    if(layout!=='split' && layout!==side) setLayout(wide?'split':side);
+  }
+  function center(id:string) {
+    setSelected(id);
+    if(selected!==id) setPreview('');
+    setFocus({id,sequence:++counter.current});
+    reveal('map');
+  }
+  function remember() {
+    const here=locations.current.get(paperId);
+    if(here) setHistory(items=>[...items.slice(-39),here]);
+  }
+  function openPaper(id:string) {
+    if(id!==paperId) {
+      remember();
+      setPaperId(id);
+      setActive('');
+      setArrival(undefined);
+    }
+    setDraft(null);
+    setUnlinked([]);
+    reveal('document');
+  }
+  function goBack() {
+    const previous=history.at(-1);
+    if(!previous) return;
+    setHistory(items=>items.slice(0,-1));
+    setPaperId(previous.id);
+    setActive('');
+    setDraft(null);
+    setUnlinked([]);
+    const known=cache.current.get(previous.id)?.paper.pdf_hash;
+    setArrival(known===previous.hash?{position:previous.position,sequence:++counter.current}:undefined);
+    reveal('document');
+  }
+  function jump(note:Note) {
+    const paper=papers.get(note.paper_id);
+    if(!paper || !paper.pdf_file || note.file_hash!==paper.pdf_hash) {
+      setError('原文 PDF 已更换或缺失。这张卡片仍可编辑。');
+      return;
+    }
+    setError('');
+    remember();
+    setPaperId(note.paper_id);
+    setActive(note.id);
+    setDraft(null);
+    setUnlinked([]);
+    setArrival({note,sequence:++counter.current});
+    reveal('document');
+  }
+  function choose(id:string) {
+    if(selected!==id) setPreview('');
+    setSelected(id);
+    const source=board.cards.find(item=>item.id===id)?.source;
+    if(source) jump(source);
+  }
+  function pick(ids:string[]) {
+    const matches=ids.map(id=>linked.get(id)).filter((item):item is StudyCard=>Boolean(item));
+    if(matches.length===1) {
+      setActive(matches[0].note_id!);
+      setUnlinked([]);
+      center(matches[0].id);
+    } else if(!matches.length && ids.length===1) {
+      setActive(ids[0]);
+      attach({note_id:ids[0],parent:(card?.note_id?card.parent:card?.id) ?? null});
+    } else {
+      setActive(ids[0] ?? '');
+      setUnlinked(matches.length?matches.map(item=>item.note_id!):ids);
+    }
+  }
+  function select(next:AnnotationDraft|null) {
+    setDraft(next);
+    if(next) {
+      setUnlinked([]);
+      setDraftParent((card?.note_id?card.parent:card?.id) ?? '');
+    }
+  }
+  async function change(values:Record<string,unknown>, after:(next:Board)=>void, dialog=false) {
+    if(lock.current) return;
+    lock.current=true;
+    setBusy(true);
+    setError('');
+    setDialogError('');
+    try {
+      const next=await api<Board>(boardApi+'/'+board.id,'PATCH',values);
+      setBoard(next);
+      after(next);
+    } catch(err) {(dialog?setDialogError:setError)(errorText(err));}
+    finally {lock.current=false;setBusy(false);}
+  }
+  function attach(values:Record<string,unknown>) {
+    if(!documentData) return;
+    void change({operation:'add_card',...values},next=>{
+      if(!next.selected) return;
+      const note=next.cards.find(item=>item.id===next.selected)?.source;
+      if(note) setActive(note.id);
+      setDraft(null);
+      setUnlinked([]);
+      window.getSelection()?.removeAllRanges();
+      center(next.selected);
+    });
+  }
+  function showLibrary() {
+    setPicker(true);
+    setDialogError('');
+    setQuery('');
+    setLibrary(undefined);
+    void api<Paper[]>('/papers?view=library').then(setLibrary).catch(err=>setDialogError(errorText(err)));
+  }
+  function edit(kind:'new'|'edit') {
+    setEditor(kind);
+    setTitle(kind==='edit'?card?.title ?? '':'');
+    setBody(kind==='edit'?card?.body ?? '':'');
+    setParent((kind==='edit'?card?.parent:card?.id) ?? '');
+    setLinks(kind==='edit'?card?.links ?? []:[]);
+    setDialogError('');
+  }
+  const source=card?.source ?? undefined;
+  const region=source?.kind==='area' && source.paper_id===paperId && source.file_hash===documentData?.paper.pdf_hash ? source : undefined;
+  const candidates=unlinked.flatMap(id=>activeNotes.filter(note=>note.id===id));
+  const currentPaper=papers.get(paperId);
+  const sourceName=(note:Note)=>papers.get(note.paper_id)?.title || '原文';
+  const byId=new Map(board.cards.map(item=>[item.id,item]));
+  const related=(card?.links ?? []).flatMap(id=>byId.has(id)?[byId.get(id)!]:[]);
+  const matching=searching?board.cards.filter(item=>[item.title,item.body,item.source?.quote,item.source?.text,
+    item.source&&sourceName(item.source)].some(value=>value?.toLowerCase().includes(query.trim().toLowerCase()))):[];
+  const parentChoices=(exclude?:string)=>board.cards.filter(item=>{
+    if(!exclude) return true;
+    for(let test:StudyCard|undefined=item;test;test=test.parent?byId.get(test.parent):undefined) {
+      if(test.id===exclude) return false;
+    }
+    return true;
+  });
+  function setFromClientX(x:number) {
+    const rect=split.current?.getBoundingClientRect();
+    if(rect) setRatio(Math.min(72,Math.max(28,(x-rect.left)/rect.width*100)));
+  }
+
+  return <section className="study-workspace">
+    <header className="study-header">
+      <button className="icon-button" aria-label="返回专题列表" onClick={back}><ArrowLeft size={19}/></button>
+      <div className="study-heading"><GitBranch size={19}/><h1 title={board.name}>{board.name}</h1>
+        <button className="icon-button" aria-label="重命名专题" title="重命名专题" onClick={()=>{
+          setTitle(board.name);setDialogError('');setRenaming(true);
+        }}><Pencil size={13}/></button>
+      </div>
+      <div className="study-control-group study-layout-buttons" aria-label="分屏布局">
+        {wide&&<button aria-label="并排显示" title="并排显示" aria-pressed={shown==='split'} onClick={()=>{setLayout('split');setRatio(50);}}>
+          <SplitSquareHorizontal size={17}/></button>}
+        <button aria-label="单独显示文档" aria-pressed={shown==='document'} onClick={()=>{setNarrowPane('document');setLayout(wide?'document':'split');}}>
+          <FileText size={16}/><span>文档</span></button>
+        <button aria-label="单独显示导图" aria-pressed={shown==='map'} onClick={()=>{setNarrowPane('map');setLayout(wide?'map':'split');}}>
+          <GitBranch size={16}/><span>导图</span></button>
+      </div>
+    </header>
+    {error && <div className="alert study-alert" role="alert">{error}
+      <button className="icon-button" aria-label="关闭提示" onClick={()=>setError('')}><X size={15}/></button></div>}
+    <div ref={split} className={'study-split show-'+shown} style={{'--study-ratio':ratio+'%'} as CSSProperties}>
+      <section className="study-pane study-document" aria-label="专题文档">
+        <div className="study-pane-head">
+          <span><BookOpen size={15}/>文档</span>
+          <div className="row">
+            <button className="icon-button" aria-label="返回上一个阅读位置" title="返回上一个阅读位置" disabled={!history.length} onClick={goBack}><ArrowLeft size={15}/></button>
+            <button className="icon-button" aria-label="添加论文" title="添加论文" onClick={showLibrary}><Plus size={17}/></button>
+            {wide&&<button className="icon-button" aria-label={shown==='document'?'还原分屏':'放大文档区域'} title={shown==='document'?'还原分屏':'放大文档区域'}
+              onClick={()=>setLayout(shown==='document'?'split':'document')}>{shown==='document'?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>}
+          </div>
+        </div>
+        {board.papers.length>0 && <nav ref={tabs} className="study-documents" aria-label="专题里的论文">
+          {board.papers.map(paper=><button key={paper.id} aria-current={paper.id===paperId?'page':undefined} title={paper.title} onClick={()=>openPaper(paper.id)}>
+            <FileText size={14}/><span>{paper.title}</span>
+          </button>)}
+        </nav>}
+        {documentData ? <StudyDocument key={paperId+':'+documentData.paper.pdf_hash}
+          paper={documentData.paper} notes={activeNotes} active={active} arrival={arrival}
+          initial={locations.current.get(paperId)?.hash===documentData.paper.pdf_hash?locations.current.get(paperId)?.position:undefined}
+          initialZoom={zooms.current.get(paperId)} recordZoom={zoom=>zooms.current.set(paperId,zoom)}
+          record={position=>locations.current.set(paperId,{id:paperId,position,hash:documentData.paper.pdf_hash})}
+          select={select} pick={pick} previewSource={region} preview={setPreview} areaSelection={draft?.kind==='area'?draft.segments[0]:undefined}
+          reload={async()=>{setLoadVersion(value=>value+1);setBoard(await api<Board>(boardApi+'/'+board.id));}}/>
+          : <div className="study-no-document">
+            {paperId ? <>
+              <LoaderCircle size={25} className={!error?'spin':undefined}/>
+              <h3>{error?'文档载入失败':'正在打开文档'}</h3>
+              {error?<button onClick={()=>{setError('');setLoadVersion(value=>value+1);}}>重新加载</button>:<p>{currentPaper?.title}</p>}
+            </> : <><BookOpen size={32}/><h3>添加要一起读的论文</h3><button className="primary" onClick={showLibrary}><Plus size={15}/>从论文库添加</button></>}
+          </div>}
+        {draft && <section className="study-excerpt" aria-label="摘录到导图">
+          <header><strong>{draft.kind==='area'?<Scan size={16}/>:<Highlighter size={16}/>}
+            {draft.kind==='area'?'框选区域':'文字摘录'} · 第 {draft.segments[0].page} 页
+          </strong><button className="icon-button" aria-label="取消摘录" onClick={()=>{setDraft(null);window.getSelection()?.removeAllRanges();}}><X size={16}/></button></header>
+          {draft.quote && <blockquote>{draft.quote}</blockquote>}
+          <div className="study-excerpt-actions">
+            <div className="ink-palette" aria-label="摘录颜色">{inks.map(([value,label])=>
+              <button key={value} aria-label={label} title={label} aria-pressed={ink===value} data-color={value} onClick={()=>setInk(value)}/>)}</div>
+            <select value={draftParent} aria-label="摘录加入分支" onChange={e=>setDraftParent(e.target.value)}>
+              <option value="">专题根节点</option>{parentChoices().map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+            <button className="primary" disabled={busy} onClick={()=>attach({parent:draftParent||null,
+              annotation:{...draft,paper_id:paperId,file_hash:documentData!.paper.pdf_hash,color:ink}})}>加入导图</button>
+          </div>
+        </section>}
+        {!draft && candidates.length>0 && <section className="study-excerpt" aria-label="当前标注">
+          <header><strong>{candidates.length>1?'选择重叠的标注':'当前标注'}</strong>
+            <button className="icon-button" aria-label="关闭标注" onClick={()=>setUnlinked([])}><X size={15}/></button></header>
+          {candidates.map(note=>{
+            const item=linked.get(note.id);
+            return <div className="study-mark-choice" key={note.id}>
+              <span>{(note.text || note.quote || '第 '+note.page+' 页框选').slice(0,100)}</span>
+              {item?<button onClick={()=>{setActive(note.id);setUnlinked([]);center(item.id);}}>定位卡片</button>:
+                <button disabled={busy} onClick={()=>attach({note_id:note.id,parent:(card?.note_id?card.parent:card?.id) ?? null})}>加入导图</button>}
+            </div>;
+          })}
+        </section>}
+      </section>
+      <div className="study-divider" role="separator" aria-label="调整文档与导图宽度" aria-orientation="vertical"
+        aria-valuemin={28} aria-valuemax={72} aria-valuenow={Math.round(ratio)} tabIndex={0}
+        onPointerDown={e=>{if(e.button===0){e.currentTarget.setPointerCapture(e.pointerId);setFromClientX(e.clientX);}}}
+        onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)) setFromClientX(e.clientX);}}
+        onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setRatio(value=>Math.min(72,Math.max(28,value+(e.key==='ArrowLeft'?-4:4))));}}}/>
+      <section className="study-pane study-map" aria-label="专题思维导图">
+        <div className="study-pane-head">
+          <span><GitBranch size={15}/>思维导图</span>
+          <div className="row">
+            <button className="icon-button" aria-label="搜索导图卡片" title="搜索导图卡片" onClick={()=>{setQuery('');setSearching(true);}}><Search size={16}/></button>
+            {wide&&<button className="icon-button" aria-label={shown==='map'?'还原分屏':'放大导图区域'} title={shown==='map'?'还原分屏':'放大导图区域'}
+              onClick={()=>setLayout(shown==='map'?'split':'map')}>{shown==='map'?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>}
+          </div>
+        </div>
+        <StudyMap name={board.name} cards={board.cards} selected={selected} focus={focus} choose={choose} add={()=>edit('new')} sourceLabel={sourceName}/>
+        {card ? <div className="study-inspector">
+          <div className="study-inspector-head">
+            <div><small>{source?'论文摘录':'专题笔记'}</small><h3>{card.title}</h3></div>
+            <button onClick={()=>edit('edit')}><Pencil size={14}/>编辑卡片</button>
+          </div>
+          {source && <>
+            <button className="study-source" title={sourceName(source)} onClick={()=>jump(source)}>
+              <FileText size={14}/><span>{sourceName(source)}</span><b>第 {source.page} 页 ↗</b>
+            </button>
+            {source.quote && <blockquote>{source.quote}</blockquote>}
+            {preview && region && <img className="study-crop" src={preview} alt={'第 '+source.page+' 页的框选内容'}/>}
+            {source.text && <ReadingMarkdown text={source.text}/>}
+          </>}
+          {card.note_id && !source && <small>原标注已从阅读笔记删除。</small>}
+          {card.body && <ReadingMarkdown text={card.body}/>}
+          {related.length>0&&<div className="study-link-list" aria-label="关联卡片">
+            {related.map(item=><button key={item.id} onClick={()=>center(item.id)}><Link2 size={14}/>{item.title}</button>)}
+          </div>}
+        </div> : <div className="study-map-footer"><span>{board.cards.length?'选择卡片查看笔记和出处':'选中文本或拖出矩形，把第一份摘录加入导图'}</span></div>}
+      </section>
+    </div>
+    {picker&&<StudyDialog title="从论文库添加" close={()=>setPicker(false)}>
+      <input autoFocus aria-label="筛选要添加的论文" placeholder="按标题筛选" value={query} onChange={e=>setQuery(e.target.value)}/>
+      {dialogError&&<p role="alert">{dialogError}</p>}
+      <div className="study-picker">
+        {!library&&!dialogError&&<p>正在载入论文库…</p>}
+        {library?.filter(paper=>paper.title.toLowerCase().includes(query.trim().toLowerCase())).map(paper=>
+          <button disabled={busy||board.paper_ids.includes(paper.id)} key={paper.id} onClick={()=>void change({operation:'add_paper',paper_id:paper.id},()=>{
+            openPaper(paper.id);setPicker(false);
+          },true)}><FileText size={16}/><span>{paper.title}</span><small>{board.paper_ids.includes(paper.id)?'已加入':paper.pdf_file?'PDF':'添加'}</small></button>)}
+        {library && !library.some(paper=>paper.title.toLowerCase().includes(query.trim().toLowerCase())) && <p>论文库里没有匹配的论文。</p>}
+      </div>
+    </StudyDialog>}
+    {searching&&<StudyDialog title="搜索导图卡片" close={()=>setSearching(false)}>
+      <input autoFocus aria-label="搜索卡片内容" placeholder="卡片、摘录或论文标题" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <div className="study-picker">
+        {matching.map(item=><button key={item.id} onClick={()=>{setSearching(false);center(item.id);}}>
+          <GitBranch size={15}/><span>{item.title}</span>{item.source&&<small>第 {item.source.page} 页</small>}
+        </button>)}
+        {!matching.length&&<p>没有匹配的卡片。</p>}
+      </div>
+    </StudyDialog>}
+    {editor&&<StudyDialog title={editor==='new'?'新建导图卡片':'编辑导图卡片'} close={()=>setEditor(false)}>
+      <form className="study-editor" onSubmit={e=>{
+        e.preventDefault();
+        const editing=editor==='edit';
+        void change({operation:editing?'edit_card':'add_card',card_id:editing?card?.id:undefined,title,body,links,parent:parent||null},next=>{
+          setEditor(false);
+          if(next.selected) center(next.selected);
+        },true);
+      }}>
+        <label>标题<input aria-label="卡片标题" required autoFocus maxLength={160} value={title} onChange={e=>setTitle(e.target.value)}/></label>
+        <label>笔记<textarea aria-label="卡片笔记" value={body} maxLength={20000} onChange={e=>setBody(e.target.value)}/></label>
+        <label>上级卡片<select value={parent} onChange={e=>setParent(e.target.value)}>
+          <option value="">专题根节点</option>{parentChoices(editor==='edit'?card?.id:undefined).map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+        </select></label>
+        {board.cards.some(item=>editor==='new'||item.id!==card?.id)&&<label>关联卡片
+          <select aria-label="添加关联卡片" value="" onChange={e=>{if(e.target.value)setLinks([...links,e.target.value]);}}>
+            <option value="">选择卡片</option>{board.cards.filter(item=>!(editor==='edit'&&item.id===card?.id)&&!links.includes(item.id))
+              .map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>}
+        {links.length>0&&<div className="study-link-list">
+          {links.map(id=><button type="button" key={id} aria-label={'移除关联 '+byId.get(id)?.title}
+            onClick={()=>setLinks(links.filter(value=>value!==id))}>{byId.get(id)?.title}<X size={14}/></button>)}
+        </div>}
+        {dialogError&&<p role="alert">{dialogError}</p>}
+        <div className="row spread">
+          {editor==='edit'&&<button type="button" className="text-button danger" disabled={busy} onClick={()=>void change({operation:'delete_card',card_id:card?.id},()=>{
+            setEditor(false);setSelected('');setFocus(null);
+          },true)}>从导图移除</button>}
+          <button className="primary" disabled={busy||!title.trim()}>保存卡片</button>
+        </div>
+      </form>
+    </StudyDialog>}
+    {renaming&&<StudyDialog title="重命名专题" close={()=>setRenaming(false)}>
+      <form className="study-editor" onSubmit={e=>{e.preventDefault();void change({operation:'rename',name:title},()=>setRenaming(false),true);}}>
+        <input aria-label="专题名称" autoFocus required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}/>
+        {dialogError&&<p role="alert">{dialogError}</p>}
+        <button className="primary" disabled={busy||!title.trim()}>保存名称</button>
+      </form>
+    </StudyDialog>}
+  </section>;
+}

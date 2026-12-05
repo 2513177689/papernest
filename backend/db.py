@@ -69,6 +69,7 @@ def init():
         CREATE TABLE IF NOT EXISTS usage(id TEXT PRIMARY KEY, day TEXT NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS zotero_map(paper_id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS mindmaps(id TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS study_boards(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS relation_cache(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS daily_lists(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS searches(id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -78,7 +79,7 @@ def init():
 
 
 TABLES = {'directions','papers','jobs','courses','ai_cache','zotero_map',
-          'mindmaps','relation_cache','daily_lists','searches','subscriptions','source_cache'}
+          'mindmaps','study_boards','relation_cache','daily_lists','searches','subscriptions','source_cache'}
 
 
 def all_rows(table):
@@ -125,11 +126,23 @@ def notes(paper_id=None):
         return sorted([json.loads(r['data']) for r in rows], key=lambda x:x['created'], reverse=True)
 
 
-def note_add(paper_id, text, quote='', page=0, rects=None, file_hash='', segments=None, color='mint'):
+def make_note(paper_id, text, quote='', page=0, rects=None, file_hash='', segments=None, color='mint', kind='text'):
     item = dict(id=uid(), paper_id=paper_id, text=text, quote=quote, page=page,
                 color=color, rects=rects or [], file_hash=file_hash, created=now())
     if segments:
         item['segments'] = segments
+    if kind == 'area':
+        item['kind'] = kind
+    return item
+
+
+def insert_note(conn, item):
+    conn.execute('INSERT INTO notes VALUES (?,?,?)',
+                 (item['id'], item['paper_id'], json.dumps(item, ensure_ascii=False)))
+
+
+def note_add(*args, **kwargs):
+    item = make_note(*args, **kwargs)
     with connect() as c:
-        c.execute('INSERT INTO notes VALUES (?,?,?)', (item['id'],paper_id,json.dumps(item,ensure_ascii=False)))
+        insert_note(c, item)
     return item

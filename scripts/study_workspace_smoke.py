@@ -1,0 +1,196 @@
+"""Browser regression for source-linked highlights and framed PDF regions."""
+
+import os
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+import httpx
+from playwright.sync_api import expect, sync_playwright
+
+from reader_v2_smoke import PYTHON, ROOT, SERVER
+
+
+SECOND_PAPER = """
+with pymupdf.open() as second:
+    for index in range(4):
+        sheet = second.new_page(width=595, height=842)
+        sheet.insert_text((70,100), f'Second paper page {index + 1}: candidate coverage ablation.', fontsize=14)
+        sheet.draw_rect(pymupdf.Rect(70, 145, 375, 305), color=(.1,.35,.25), fill=(.87,.95,.89), width=2)
+        sheet.insert_text((92,183), 'Figure 1. Region candidate comparison', fontsize=12)
+        for x, height in [(110,55),(165,69),(220,94),(275,112)]:
+            sheet.draw_rect(pymupdf.Rect(x,295-height,x+30,295),fill=(.2,.55,.43))
+    other = sources.make_paper(id='study-second', title='Second Paper: Region Candidate Comparison', saved=True)
+    db.put('papers',other['id'],sources.attach_pdf(other,second.tobytes()))
+"""
+STUDY_SERVER = SERVER.replace("uvicorn.run('backend.app:app'", SECOND_PAPER + "\nuvicorn.run('backend.app:app'")
+
+
+def check(base, claim):
+    errors = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(viewport={'width':1440, 'height':900})
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(base)
+        page.get_by_role('button', name='注册新账号').click()
+        page.get_by_label('用户名', exact=True).fill('study-fixture')
+        page.get_by_label('密码', exact=True).fill('study-fixture-password')
+        page.get_by_text('认领原有的本机论文库', exact=True).click()
+        page.get_by_label('一次性认领码').fill(claim)
+        page.get_by_role('button', name='注册并登录').click()
+        page.get_by_role('button', name='我的论文库').click()
+        page.get_by_role('button', name='专题导图', exact=True).click()
+        topic = '候选区域与论文证据'
+        page.get_by_label('新专题名称').fill(topic)
+        page.get_by_role('button', name='创建专题').click()
+        page.get_by_role('button', name='从论文库添加').click()
+        page.get_by_role('dialog').get_by_role('button', name='PaperNest Reader V2 Fixture').click()
+        page.get_by_role('button', name='添加论文', exact=True).click()
+        page.get_by_role('dialog').get_by_role('button', name='Second Paper: Region Candidate Comparison').click()
+        docs = page.get_by_role('navigation', name='专题里的论文')
+        first = docs.get_by_role('button', name='PaperNest Reader V2 Fixture')
+        second = docs.get_by_role('button', name='Second Paper: Region Candidate Comparison')
+        doc = page.get_by_role('region', name='PDF 阅读区')
+        diagram = page.get_by_role('region', name='专题导图画布')
+        expect(second).to_have_attribute('aria-current', 'page')
+        expect(doc).to_be_visible()
+        expect(diagram).to_be_visible()
+        assert abs(doc.bounding_box()['width'] - diagram.bounding_box()['width']) < 8
+
+        page.get_by_role('button', name='添加卡片', exact=True).click()
+        page.get_by_label('卡片标题').fill('方法证据')
+        page.get_by_label('卡片笔记').fill('比较 **候选区域** 的覆盖率。')
+        page.get_by_role('button', name='保存卡片').click()
+        expect(page.locator('.study-inspector').get_by_text('候选区域', exact=True)).to_be_visible()
+        expect(diagram.get_by_role('button', name='方法证据')).to_have_attribute('aria-pressed', 'true')
+
+        page.get_by_role('button', name='框选', exact=True).click()
+        sheet = doc.locator('[data-page="1"]')
+        expect(sheet.locator('.textLayer span').first).to_be_visible()
+        bounds = sheet.bounding_box()
+        x = bounds['x'] + bounds['width'] * .11
+        y = bounds['y'] + bounds['height'] * .17
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x+bounds['width']*.53,y+bounds['height']*.21,steps=8)
+        page.mouse.up()
+        expect(page.get_by_role('region', name='摘录到导图')).to_be_visible()
+        page.get_by_role('button', name='加入导图', exact=True).click()
+        figure = diagram.get_by_role('button', name='第 1 页框选')
+        expect(figure).to_have_attribute('aria-pressed', 'true')
+        expect(page.get_by_role('img', name='第 1 页的框选内容')).to_be_visible()
+        page.get_by_role('button', name='编辑卡片').click()
+        page.get_by_label('卡片标题').fill('候选框覆盖率图')
+        page.get_by_label('卡片笔记').fill('检查图 1 的高召回候选。')
+        page.get_by_role('button', name='保存卡片').click()
+        figure = diagram.get_by_role('button', name='候选框覆盖率图')
+        expect(figure).to_have_attribute('aria-pressed', 'true')
+
+        first.click()
+        page.get_by_role('button', name='下一页').click()
+        expect(page.get_by_role('textbox', name='PDF 页码')).to_have_value('2')
+        old_mark = doc.locator('[data-page="2"] .marker-ink span').first
+        expect(old_mark).to_be_visible()
+        mark_bounds = old_mark.bounding_box()
+        page.mouse.click(mark_bounds['x'] + mark_bounds['width']/2,mark_bounds['y'] + mark_bounds['height']/2)
+        excerpt = diagram.get_by_title('reference image and relative caption', exact=True)
+        expect(excerpt).to_have_attribute('aria-pressed', 'true')
+        figure.click()
+        expect(second).to_have_attribute('aria-current', 'page')
+        expect(page.get_by_role('textbox', name='PDF 页码')).to_have_value('1')
+        expect(doc.locator('.region-ink.focused span').first).to_be_visible()
+        page.get_by_role('button', name='返回上一个阅读位置').click()
+        expect(first).to_have_attribute('aria-current', 'page')
+        expect(page.get_by_role('textbox', name='PDF 页码')).to_have_value('2')
+        excerpt.click()
+        page.get_by_role('button', name='编辑卡片').click()
+        page.get_by_label('添加关联卡片').select_option(label='候选框覆盖率图')
+        page.get_by_role('button', name='保存卡片').click()
+        expect(diagram.locator('.study-related-edge')).to_have_count(1)
+        page.get_by_role('button', name='搜索导图卡片').click()
+        page.get_by_label('搜索卡片内容').fill('高召回')
+        page.get_by_role('dialog').get_by_role('button', name='候选框覆盖率图').click()
+        expect(figure).to_have_attribute('aria-pressed', 'true')
+
+        text_line = doc.locator('[data-page="2"] .textLayer span').filter(has_text='PaperNest reader page 2').first
+        expect(text_line).to_be_visible()
+        line = text_line.bounding_box()
+        page.mouse.move(line['x'] + 2, line['y'] + line['height'] / 2)
+        page.mouse.down()
+        page.mouse.move(line['x'] + line['width'] - 2,line['y'] + line['height'] / 2,steps=12)
+        page.mouse.up()
+        expect(page.get_by_role('region', name='摘录到导图').get_by_text('文字摘录', exact=False)).to_be_visible()
+        page.get_by_role('button', name='加入导图', exact=True).click()
+        expect(diagram.get_by_role('button', name='PaperNest reader page 2:', exact=False)).to_have_attribute('aria-pressed','true')
+
+        divider = page.get_by_role('separator', name='调整文档与导图宽度')
+        divider.focus()
+        page.keyboard.press('ArrowLeft')
+        expect(divider).to_have_attribute('aria-valuenow','46')
+        page.get_by_role('button', name='放大导图区域').click()
+        expect(doc).to_be_hidden()
+        expect(diagram).to_be_visible()
+        zoom = page.get_by_label('导图缩放比例')
+        before = int(zoom.inner_text().removesuffix('%'))
+        page.get_by_role('button', name='放大导图', exact=True).click()
+        assert int(zoom.inner_text().removesuffix('%')) > before
+        transform = diagram.locator('.study-map-layer').evaluate('el=>el.style.transform')
+        diagram.focus()
+        page.keyboard.press('ArrowRight')
+        assert diagram.locator('.study-map-layer').evaluate('el=>el.style.transform') != transform
+        page.get_by_role('button', name='单独显示文档').click()
+        expect(diagram).to_be_hidden()
+        page.get_by_role('button', name='并排显示').click()
+        expect(doc).to_be_visible()
+        expect(diagram).to_be_visible()
+        page.get_by_role('button', name='适应导图', exact=True).click()
+        figure.click()
+        expect(page.get_by_role('img', name='第 1 页的框选内容')).to_be_visible()
+        screenshot = os.environ.get('PAPERNEST_STUDY_SCREENSHOT')
+        if screenshot:
+            page.screenshot(path=screenshot, animations='disabled')
+
+        page.set_viewport_size({'width':390,'height':820})
+        page.get_by_role('button', name='单独显示文档').click()
+        expect(doc).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.get_by_role('button', name='单独显示导图').click()
+        expect(diagram).to_be_visible()
+        expect(doc).to_be_hidden()
+        page.set_viewport_size({'width':1440,'height':900})
+        page.get_by_role('button', name='返回专题列表').click()
+        page.get_by_role('button', name='打开专题 '+topic).click()
+        expect(diagram.get_by_role('button', name='候选框覆盖率图')).to_be_visible()
+        expect(excerpt).to_be_visible()
+        browser.close()
+    assert not errors, errors
+    print('PASS: cross-PDF cards, source highlighting, framing and preview, split and single panes, zoom, pan, narrow layout, persistent notes.')
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='papernest-study-check-') as test_data:
+        with socket.socket() as listener:
+            listener.bind(('127.0.0.1',0))
+            port = listener.getsockname()[1]
+        base = f'http://127.0.0.1:{port}'
+        env = os.environ | {'PAPERNEST_DATA':test_data, 'PAPERNEST_PORT':str(port)}
+        server = subprocess.Popen([str(PYTHON),'-c',STUDY_SERVER],cwd=ROOT,env=env)
+        try:
+            with httpx.Client(timeout=1,trust_env=False) as http:
+                for _ in range(140):
+                    if server.poll() is not None:
+                        raise SystemExit('Test server failed to start.')
+                    try:
+                        if http.get(base+'/api/auth/session').is_success:
+                            break
+                    except httpx.TransportError:
+                        time.sleep(.1)
+                else:
+                    raise SystemExit('Test server was not ready.')
+            check(base,(Path(test_data)/'原资料认领码.txt').read_text('utf8'))
+        finally:
+            server.terminate()
+            server.wait(timeout=10)

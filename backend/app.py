@@ -18,7 +18,7 @@ from fastapi import FastAPI, Request, HTTPException, UploadFile, File
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from . import accounts, teams, ai, daily_lists, db, discovery, library, paper_search, recommend, research_tools, sources, zotero
+from . import accounts, teams, ai, daily_lists, db, discovery, library, paper_search, recommend, research_tools, sources, study, zotero
 from .catalog import seed, DEFAULT_SETTINGS
 from .security import decrypt, encrypt
 
@@ -73,6 +73,8 @@ async def lifespan(app):
     for space in spaces:
         token=db.workspace.set(space)
         try:
+            if space != 'legacy':
+                db.init()
             for job in db.all_rows('jobs'):
                 if job['status'] in {'running','queued'}:
                     job.update(status='interrupted',message='上次运行被中断，可以重新获取。')
@@ -421,7 +423,18 @@ async def notes_get(paper_id:str=''):
 @app.post('/api/notes')
 async def note_post(request:Request):
     v=await request.json();p=paper_or_404(v['paper_id'])
-    if not v.get('text','').strip() and not v.get('quote','').strip():raise ValueError('笔记或选文不能为空。')
+    item = validated_note(v, p)
+    with db.connect() as conn:
+        db.insert_note(conn, item)
+    return item
+
+
+def validated_note(v, p):
+    kind = v.get('kind', 'text')
+    if kind not in ('text', 'area'):
+        raise ValueError('标注类型无效。')
+    if kind == 'text' and not v.get('text','').strip() and not v.get('quote','').strip():
+        raise ValueError('笔记或选文不能为空。')
     file_hash=p.get('pdf_hash','')
     if 'file_hash' in v and v['file_hash']!=file_hash:
         raise ValueError('PDF 已更换，请重新选择原文。')
@@ -449,7 +462,14 @@ async def note_post(request:Request):
         page,rects=segments[0]['page'],segments[0]['rects']
     else:
         rects=v.get('rects',[])[:100]
-    return db.note_add(p['id'],str(v.get('text',''))[:20000],str(v.get('quote',''))[:10000],page,rects,file_hash,segments,note_color(v))
+    if kind == 'area':
+        if not file_hash or not segments or len(segments) != 1 or len(rects) != 1:
+            raise ValueError('请在一页 PDF 内框选一个区域。')
+        rect = rects[0]
+        if rect['w'] <= 0 or rect['h'] <= 0 or rect['x'] + rect['w'] > 1.000001 or rect['y'] + rect['h'] > 1.000001:
+            raise ValueError('框选区域超出 PDF 页面。')
+    return db.make_note(p['id'],str(v.get('text',''))[:20000],str(v.get('quote',''))[:10000],
+                        page,rects,file_hash,segments,note_color(v),kind)
 
 
 def note_color(values):
@@ -468,9 +488,9 @@ async def edit_note(nid: str, request: Request):
         if not row:
             raise HTTPException(404, '笔记不存在。')
         item = json.loads(row['data'])
-        item['color'] = note_color(values)
+        item['color'] = note_color({'color': values.get('color', item.get('color', 'mint'))})
         item['text'] = str(values.get('text', item['text'])).strip()[:20000]
-        if not item['text'] and not item.get('quote'):
+        if not item['text'] and not item.get('quote') and item.get('kind') != 'area':
             raise ValueError('笔记不能为空。')
         conn.execute('UPDATE notes SET data=? WHERE id=?', (json.dumps(item, ensure_ascii=False), nid))
     return item
@@ -480,6 +500,34 @@ async def edit_note(nid: str, request: Request):
 async def note_delete(nid:str):
     with db.connect() as c:c.execute('DELETE FROM notes WHERE id=?',(nid,))
     return {'ok':True}
+
+
+@app.get('/api/study-boards')
+async def study_board_list():
+    return study.list_boards()
+
+
+@app.post('/api/study-boards')
+async def study_board_create(request: Request):
+    values = await request.json()
+    ids = values.get('paper_ids', [])
+    if not isinstance(ids, list) or not all(isinstance(pid, str) for pid in ids):
+        raise ValueError('专题论文列表无效。')
+    papers = [paper_or_404(pid) for pid in dict.fromkeys(ids)]
+    return study.create(values.get('name', ''), papers)
+
+
+@app.get('/api/study-boards/{bid}')
+async def study_board_get(bid: str):
+    return study.read(bid)
+
+
+@app.patch('/api/study-boards/{bid}')
+async def study_board_update(bid: str, request: Request):
+    values = await request.json()
+    annotation = values.get('annotation')
+    note = validated_note(annotation, paper_or_404(annotation['paper_id'])) if annotation is not None else None
+    return study.edit(bid, values, note)
 
 
 @app.get('/api/courses')
@@ -789,7 +837,9 @@ async def zotero_export(pid:str,request:Request):
 async def export_notes():
     blocks=[]
     for n in db.notes():
-        p=paper_or_404(n['paper_id']);blocks.append(f"## {p['title']}\n\n第 {n['page']} 页 · {n['created']}\n\n> {n['quote']}\n\n{n['text']}\n")
+        p=paper_or_404(n['paper_id'])
+        excerpt=n['quote'] or ('框选区域' if n.get('kind')=='area' else '')
+        blocks.append(f"## {p['title']}\n\n第 {n['page']} 页 · {n['created']}\n\n> {excerpt}\n\n{n['text']}\n")
     return Response('\n'.join(blocks),media_type='text/markdown',headers={'Content-Disposition':'attachment; filename="notes.md"'})
 
 
@@ -873,7 +923,7 @@ async def restore(file:UploadFile=File(...)):
                 if source.execute('PRAGMA integrity_check').fetchone()[0]!='ok':raise ValueError('备份数据库损坏。')
                 tables={row[0] for row in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                 parsed={table:source.execute(f'SELECT * FROM {table}').fetchall()
-                        for table in ['papers','directions','notes','courses','zotero_map','mindmaps','daily_lists','subscriptions']
+                        for table in ['papers','directions','notes','courses','zotero_map','mindmaps','study_boards','daily_lists','subscriptions']
                         if table in tables}
                 for table,rows in parsed.items():
                     for row in rows:json.loads(row[-1])

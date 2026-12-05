@@ -1,0 +1,162 @@
+"""Multi-paper study boards and their links to workspace annotations."""
+
+import json
+
+from fastapi import HTTPException
+
+from . import db
+
+
+def _required_text(value, message, limit):
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > limit:
+        raise ValueError(message)
+    return value.strip()
+
+
+def _load(conn, bid):
+    row = conn.execute('SELECT data FROM study_boards WHERE id=?', (bid,)).fetchone()
+    if not row:
+        raise HTTPException(404, '专题导图不存在。')
+    return json.loads(row['data'])
+
+
+def _present(conn, board):
+    papers = []
+    for pid in board['paper_ids']:
+        row = conn.execute('SELECT data FROM papers WHERE id=?', (pid,)).fetchone()
+        if row:
+            paper = json.loads(row['data'])
+            papers.append({key: paper.get(key, '') for key in ('id', 'title', 'pdf_file', 'pdf_hash')})
+
+    cards = []
+    for card in board['cards']:
+        if not card.get('note_id'):
+            cards.append(card)
+            continue
+        row = conn.execute('SELECT data FROM notes WHERE id=?', (card['note_id'],)).fetchone()
+        cards.append(card | {'source': json.loads(row['data']) if row else None})
+    return board | {'papers': papers, 'cards': cards}
+
+
+def list_boards():
+    return [
+        {key: board[key] for key in ('id', 'name', 'paper_ids', 'updated')}
+        for board in sorted(db.all_rows('study_boards'), key=lambda item: item['updated'], reverse=True)
+    ]
+
+
+def create(name, papers):
+    board = {
+        'id': db.uid(), 'name': _required_text(name, '请输入 1–100 字的专题名称。', 100),
+        'paper_ids': [paper['id'] for paper in papers], 'cards': [], 'updated': db.now(),
+    }
+    db.put('study_boards', board['id'], board)
+    return read(board['id'])
+
+
+def read(bid):
+    with db.connect() as conn:
+        return _present(conn, _load(conn, bid))
+
+
+def _card_parent(cards, parent, card_id=None):
+    if parent is not None and (not isinstance(parent, str) or parent not in cards):
+        raise ValueError('上级卡片不存在。')
+    ancestor = parent
+    while ancestor is not None:
+        if ancestor == card_id:
+            raise ValueError('卡片不能移到自己的分支内。')
+        ancestor = cards[ancestor]['parent']
+    return parent
+
+
+def _card_body(values):
+    body = values.get('body', '')
+    if not isinstance(body, str) or len(body) > 20000:
+        raise ValueError('卡片笔记最多 20,000 字。')
+    return body.strip()
+
+
+def _card_links(cards, targets, card_id=None):
+    if not isinstance(targets, list) or any(
+        not isinstance(target, str) or target == card_id or target not in cards for target in targets
+    ):
+        raise ValueError('关联卡片不存在或指向自身。')
+    return list(dict.fromkeys(targets))
+
+
+def _add_card(conn, board, cards, values, annotation):
+    parent = _card_parent(cards, values.get('parent'))
+    note_id = values.get('note_id')
+    if annotation is not None and note_id:
+        raise ValueError('请选择一种卡片来源。')
+    if note_id:
+        row = conn.execute('SELECT data FROM notes WHERE id=?', (note_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, '标注已不存在。')
+        source = json.loads(row['data'])
+    else:
+        source = annotation
+
+    if source:
+        if source['paper_id'] not in board['paper_ids']:
+            raise ValueError('请先把原文加入当前专题。')
+        if not source.get('page'):
+            raise ValueError('这条笔记没有可跳转的原文位置。')
+        duplicate = next((card for card in cards.values() if card.get('note_id') == source['id']), None)
+        if duplicate:
+            return duplicate['id']
+        if annotation is not None:
+            db.insert_note(conn, annotation)
+        fallback = source.get('quote') or source.get('text') or f"第 {source['page']} 页框选"
+    else:
+        fallback = ''
+    title = _required_text(values.get('title') or ' '.join(fallback.split())[:80], '请输入 1–160 字的卡片标题。', 160)
+    card = {'id': db.uid(), 'parent': parent, 'title': title, 'body': _card_body(values),
+            'links': _card_links(cards, values.get('links', []))}
+    if source:
+        card['note_id'] = source['id']
+    board['cards'].append(card)
+    return card['id']
+
+
+def edit(bid, values, annotation=None):
+    operation = values.get('operation')
+    with db.connect() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        board = _load(conn, bid)
+        cards = {card['id']: card for card in board['cards']}
+        selected = None
+        if operation == 'add_paper':
+            pid = values.get('paper_id')
+            if not conn.execute('SELECT 1 FROM papers WHERE id=?', (pid,)).fetchone():
+                raise HTTPException(404, '论文不存在。')
+            if pid not in board['paper_ids']:
+                board['paper_ids'].append(pid)
+        elif operation == 'rename':
+            board['name'] = _required_text(values.get('name'), '请输入 1–100 字的专题名称。', 100)
+        elif operation == 'add_card':
+            selected = _add_card(conn, board, cards, values, annotation)
+        elif operation in ('edit_card', 'delete_card'):
+            card = cards.get(values.get('card_id'))
+            if not card:
+                raise HTTPException(404, '卡片不存在。')
+            if operation == 'delete_card':
+                for child in board['cards']:
+                    if child['parent'] == card['id']:
+                        child['parent'] = card['parent']
+                    if card['id'] in child.get('links', []):
+                        child['links'].remove(card['id'])
+                board['cards'].remove(card)
+            else:
+                card['title'] = _required_text(values.get('title'), '请输入 1–160 字的卡片标题。', 160)
+                card['parent'] = _card_parent(cards, values.get('parent', card['parent']), card['id'])
+                card['body'] = _card_body(values)
+                card['links'] = _card_links(cards, values.get('links', card.get('links', [])), card['id'])
+                selected = card['id']
+        else:
+            raise ValueError('专题操作无效。')
+
+        board['updated'] = db.now()
+        conn.execute('UPDATE study_boards SET data=? WHERE id=?', (json.dumps(board, ensure_ascii=False), bid))
+        return _present(conn, board) | {'selected': selected}

@@ -15,7 +15,7 @@ export default function PaperNotes({notes,open}:{notes:Note[];open:(note:Note)=>
       <summary><ChevronRight size={17}/><strong>{entries[0].paper_title || '未命名论文'}</strong><span>{entries.length} 条笔记</span></summary>
       <ul>{entries.map(n=><li key={n.id}><button onClick={()=>open(n)} data-color={n.color || 'mint'}>
         <small>{n.page>0?'第 '+n.page+' 页':'自由笔记'} · {n.created.slice(0,10)} <ArrowUpRight size={13}/></small>
-        {n.text&&<b>{n.text}</b>}{n.quote&&<q>{n.quote}</q>}
+        {n.text&&<b>{n.text}</b>}{n.quote&&<q>{n.quote}</q>}{n.kind==='area'&&<span>框选区域</span>}
       </button></li>)}</ul>
     </details>)}
     {!notes.length&&<div className="empty"><NotebookPen size={32}/><h3>还没有阅读笔记</h3><p>阅读时选中文字，保存高亮或记下笔记。</p></div>}

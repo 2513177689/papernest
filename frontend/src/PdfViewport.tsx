@@ -1,4 +1,4 @@
-import {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState} from 'react';
+import {forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import * as pdfjs from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
@@ -6,11 +6,14 @@ import type {Box, Note, Segment} from './api';
 
 pdfjs.GlobalWorkerOptions.workerSrc = worker;
 
-export type Position = {page: number; offset: number};
+export type Position = {page: number; offset: number; left?: number};
+type Target = Position & {region?: Box};
 export type PdfView = {
-  jump: (page: number, offset?: number) => void;
+  jump: (page: number, offset?: number, left?: number) => void;
+  jumpRegion: (page: number, box: Box) => void;
   jumpText: (page: number, quote: string) => void;
   anchor: (segment: Segment) => DOMRect | null;
+  preview: (page: number, box: Box) => Promise<string>;
 };
 export type SelectedText = {quote: string; segments: Segment[]; anchor: Segment};
 type Props = {
@@ -26,6 +29,9 @@ type Props = {
   onOutline: (entries: {title: string; page: number}[]) => void;
   onCount: (count: number) => void;
   onScroll: () => void;
+  areaMode?: boolean;
+  areaSelection?: Segment;
+  onArea?: (segment: Segment | null) => void;
 };
 
 export function noteSegments(note: Note): Segment[] {
@@ -63,7 +69,8 @@ function PageCanvas({pdf, page, width}: {pdf: pdfjs.PDFDocumentProxy; page: numb
       if (disposed) return;
       const scale = width / source.getViewport({scale: 1}).width;
       const viewport = source.getViewport({scale});
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2,
+        Math.sqrt(10_000_000 / (viewport.width * viewport.height)), 4608 / Math.max(viewport.width,viewport.height));
       image.width = Math.ceil(viewport.width * pixelRatio);
       image.height = Math.ceil(viewport.height * pixelRatio);
       image.style.width = viewport.width + 'px';
@@ -109,11 +116,13 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
   const viewport = useRef<HTMLDivElement>(null);
   const pages = useRef<(HTMLDivElement | null)[]>([]);
   const position = useRef(props.initial);
-  const pending = useRef<Position | null>(props.initial);
+  const pending = useRef<Target | null>(props.initial);
   const previousLayout = useRef('');
   const frame = useRef(0);
   const textFrame = useRef(0);
   const start = useRef<{x: number; y: number} | undefined>(undefined);
+  const drawing = useRef<{page: number; x: number; y: number; pointer: number} | null>(null);
+  const [area, setArea] = useState<Segment | null>(null);
   const [pdf, setPdf] = useState<pdfjs.PDFDocumentProxy>();
   const [sizes, setSizes] = useState<number[]>([]);
   const [width, setWidth] = useState(500);
@@ -122,10 +131,21 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
   const [error, setError] = useState('');
   const callbacks = useRef(props);
   callbacks.current = props;
+  const notesByPage = useMemo(() => {
+    const index = new Map<number, {note: Note; segment: Segment}[]>();
+    for (const note of notes) for (const segment of noteSegments(note)) {
+      const entries = index.get(segment.page) ?? [];
+      entries.push({note, segment});
+      index.set(segment.page, entries);
+    }
+    return index;
+  }, [notes]);
 
   useEffect(() => {
     if (!viewport.current) return;
-    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(1, Math.floor(entry.contentRect.width))));
+    const ro = new ResizeObserver(([entry]) => {
+      if(entry.contentRect.width > 0) setWidth(Math.floor(entry.contentRect.width));
+    });
     ro.observe(viewport.current);
     return () => ro.disconnect();
   }, []);
@@ -133,8 +153,10 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
   useEffect(() => {
     const loading = pdfjs.getDocument({url: file, isEvalSupported: false});
     let disposed = false;
+    let settled = false;
     async function open() {
       const doc = await loading.promise;
+      if (disposed) return;
       const firstViewport = (await doc.getPage(1)).getViewport({scale: 1});
       if (disposed) return;
       setPdf(doc);
@@ -167,27 +189,42 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
       }
       if (!disposed) setSizes(ratios);
     }
+    void loading.promise.then(()=>{settled=true;},()=>{settled=true;});
     open().catch(() => {if (!disposed) setError('PDF 加载失败，可切换文字阅读。');});
-    return () => {disposed = true; void loading.destroy().catch(() => {});};
+    return () => {
+      disposed = true;
+      let released=false;
+      const destroy = () => {
+        if(released) return;
+        released=true;
+        void loading.destroy().catch(() => {});
+      };
+      if (settled) {destroy();return;}
+      // An early Terminate message can race with PDF.js worker initialization.
+      const timeout=window.setTimeout(destroy,10000);
+      const close=()=>{window.clearTimeout(timeout);destroy();};
+      void loading.promise.then(close,close);
+    };
   }, [file]);
 
   function updateVisible() {
     const view = viewport.current;
     if (!view || !pages.current[0]) return;
     const bounds = view.getBoundingClientRect();
-    let first = -1, last = -1;
-    for (let i = 0; i < pages.current.length; i++) {
-      const surface = pages.current[i];
-      if (!surface) continue;
-      const box = surface.getBoundingClientRect();
-      if (box.bottom <= bounds.top + 12) continue;
-      if (box.top >= bounds.bottom) break;
-      if (first < 0) first = i;
-      last = i;
+    if (!bounds.width || !bounds.height) return;
+    let first = 0, end = pages.current.length;
+    while (first < end) {
+      const middle = (first + end) >>> 1;
+      const box = pages.current[middle]?.getBoundingClientRect();
+      if (box && box.bottom <= bounds.top + 12) first = middle + 1;
+      else end = middle;
     }
-    if (first === -1) return;
+    if (!pages.current[first]) return;
+    let last = first;
+    while ((pages.current[last + 1]?.getBoundingClientRect().top ?? Infinity) < bounds.bottom) last++;
     const surface = pages.current[first]!.getBoundingClientRect();
-    const next = {page:first + 1, offset:Math.max(0, Math.min(.999, (bounds.top + 12 - surface.top) / surface.height))};
+    const next = {page:first + 1, offset:Math.max(0, Math.min(.999, (bounds.top + 12 - surface.top) / surface.height)),
+      left:view.scrollLeft / Math.max(1, view.scrollWidth - view.clientWidth)};
     position.current = next;
     setVisible(old => old[0] === first + 1 && old[1] === last + 1 ? old : [first + 1, last + 1]);
     callbacks.current.onPosition(next);
@@ -199,7 +236,7 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
   }
   useEffect(() => () => {cancelAnimationFrame(frame.current);cancelAnimationFrame(textFrame.current);}, []);
 
-  function go(next: Position) {
+  function go(next: Target) {
     const view = viewport.current;
     const surface = pages.current[next.page - 1];
     if (!view || !surface) {
@@ -208,11 +245,24 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
     }
     const bounds = surface.getBoundingClientRect();
     view.scrollTop += bounds.top - view.getBoundingClientRect().top + bounds.height * next.offset - 12;
+    if (next.region) {
+      const left = bounds.left - view.getBoundingClientRect().left + bounds.width * next.region.x;
+      const w = bounds.width * next.region.w;
+      if (left < 8 || left + w > view.clientWidth - 8) {
+        view.scrollLeft += left + (Math.min(w, view.clientWidth - 16) - view.clientWidth) / 2;
+      }
+    } else if (next.left !== undefined) {
+      view.scrollLeft = next.left * (view.scrollWidth - view.clientWidth);
+    }
     pending.current = null;
     updateVisible();
   }
   useImperativeHandle(ref, () => ({
-    jump(page, offset = 0) {cancelAnimationFrame(textFrame.current);go({page, offset});},
+    jump(page, offset = 0, left) {cancelAnimationFrame(textFrame.current);go({page, offset, left});},
+    jumpRegion(page, region) {
+      cancelAnimationFrame(textFrame.current);
+      go({page, offset:Math.max(0, region.y - .14), region});
+    },
     jumpText(page, quote) {
       cancelAnimationFrame(textFrame.current);
       go({page,offset:0});
@@ -244,6 +294,19 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
       }
       textFrame.current=requestAnimationFrame(locate);
     },
+    async preview(page, box) {
+      if (!pdf || box.w <= 0 || box.h <= 0) throw new Error('PDF 正在加载。');
+      const source = await pdf.getPage(page);
+      const original = source.getViewport({scale:1});
+      const scale = Math.min(480 / (box.w * original.width), 250 / (box.h * original.height), 2.5);
+      const view = source.getViewport({scale});
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.ceil(view.width * box.w));
+      canvas.height = Math.max(1, Math.ceil(view.height * box.h));
+      await source.render({canvasContext:canvas.getContext('2d')!, viewport:view,
+        transform:[1, 0, 0, 1, -view.width * box.x, -view.height * box.y]}).promise;
+      return canvas.toDataURL('image/png');
+    },
     anchor(segment) {
       const view = viewport.current?.getBoundingClientRect();
       const surface = pages.current[segment.page - 1]?.getBoundingClientRect();
@@ -267,6 +330,21 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
       go(next);
     }
   }, [sizes, width, zoom, Boolean(extracted), extracted?.length]);
+
+  useEffect(() => {
+    if (!props.areaMode) {drawing.current = null; setArea(null);}
+  }, [props.areaMode]);
+
+  function areaAt(x: number, y: number, minimum: number): Segment | null {
+    const origin = drawing.current;
+    const surface = origin && pages.current[origin.page - 1]?.getBoundingClientRect();
+    if (!origin || !surface) return null;
+    const right = Math.max(origin.x, x), bottom = Math.max(origin.y, y);
+    const left = Math.min(origin.x, x), top = Math.min(origin.y, y);
+    const box = boxOf(new DOMRect(left, top, right - left, bottom - top), surface);
+    if (!box || box.w * surface.width < minimum || box.h * surface.height < minimum) return null;
+    return {page:origin.page, rects:[box]};
+  }
 
   function selectText(x: number, y: number) {
     const selection = window.getSelection();
@@ -312,38 +390,64 @@ export default forwardRef<PdfView, Props>(function PdfViewport(props, ref) {
     if (surface && bounds) {
       const bx = (x - bounds.left) / bounds.width, by = (y - bounds.top) / bounds.height;
       const page = pages.current.indexOf(surface) + 1;
-      const hits = notes.filter(note => noteSegments(note).some(segment => segment.page === page &&
-        segment.rects.some(rect => bx >= rect.x && bx <= rect.x + rect.w && by >= rect.y && by <= rect.y + rect.h)));
-      if (hits.length) callbacks.current.onPickNotes(hits.map(note => note.id));
+      const hits = notesByPage.get(page)?.filter(({segment}) => segment.rects.some(rect =>
+        bx >= rect.x && bx <= rect.x + rect.w && by >= rect.y && by <= rect.y + rect.h));
+      if (hits?.length) callbacks.current.onPickNotes(hits.map(({note}) => note.id));
     }
     callbacks.current.onSelection(null);
   }
 
   const pageWidth = Math.max(1, Math.floor(width * zoom));
   const rows = extracted ?? sizes.map((_, i) => ({page:i + 1, text:''}));
-  return <div className="pdf-scroll" ref={viewport} role="region" aria-label="PDF 阅读区" tabIndex={0}
+  return <div className={'pdf-scroll'+(props.areaMode?' region-mode':'')} ref={viewport} role="region" aria-label="PDF 阅读区" tabIndex={0}
     onScroll={queueVisible}
     onPointerDown={e => {
       start.current = {x:e.clientX, y:e.clientY};
       const surface=(e.target as HTMLElement).closest<HTMLElement>('[data-page]');
       if (surface?.dataset.page) setPinned([Number(surface.dataset.page)]);
+      if (props.areaMode && surface?.dataset.page && e.button === 0 && e.isPrimary) {
+        e.preventDefault();
+        window.getSelection()?.removeAllRanges();
+        drawing.current = {page:Number(surface.dataset.page), x:e.clientX, y:e.clientY, pointer:e.pointerId};
+        setArea(null);
+        callbacks.current.onArea?.(null);
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }
     }}
-    onPointerUp={e => selectText(e.clientX, e.clientY)}
-    onKeyUp={e => {if (e.shiftKey) selectText(-1, -1);}}>
+    onPointerMove={e => {
+      if (drawing.current?.pointer === e.pointerId) setArea(areaAt(e.clientX, e.clientY, 1));
+    }}
+    onPointerCancel={e => {
+      if (drawing.current?.pointer === e.pointerId) {drawing.current = null; setArea(null);}
+    }}
+    onPointerUp={e => {
+      if (!props.areaMode) {selectText(e.clientX, e.clientY); return;}
+      if (drawing.current?.pointer !== e.pointerId) return;
+      const segment = areaAt(e.clientX, e.clientY, 8);
+      drawing.current = null;
+      setArea(null);
+      if (!segment) selectText(e.clientX,e.clientY);
+      callbacks.current.onArea?.(segment);
+    }}
+    onKeyUp={e => {if (e.shiftKey && !props.areaMode) selectText(-1, -1);}}>
     {!rows.length && <div className="empty">{error || '正在加载 PDF…'}</div>}
     <div className="pdf-box">
       {rows.map(({page, text}) => {
         const mounted = (page >= visible[0] - 2 && page <= visible[1] + 2) || pinned.includes(page);
-        const marks = extracted ? [] : notes.flatMap(note => noteSegments(note).filter(s => s.page === page)
-          .map(s => <div key={note.id} className={'marker-ink'+(note.id===activeNote?' focused':'')} data-color={note.color || 'mint'}>
-            {lineBoxes(s.rects).map((r,i)=><span key={i} className={note.id===activeNote?'is-active':''} data-color={note.color || 'mint'}
-              style={{left:r.x*100+'%',top:(r.y+r.h*.33)*100+'%',width:r.w*100+'%',height:r.h*62+'%'}}/>)}
-          </div>));
+        const marks = extracted ? [] : notesByPage.get(page)?.map(({note, segment}) =>
+          <div key={note.id} className={`marker-ink${note.kind === 'area' ? ' region-ink' : ''}${note.id===activeNote?' focused':''}`} data-color={note.color || 'mint'}>
+            {(note.kind === 'area' ? segment.rects : lineBoxes(segment.rects)).map((r,i)=><span key={i} className={note.id===activeNote?'is-active':''} data-color={note.color || 'mint'}
+              style={{left:r.x*100+'%',top:(r.y+(note.kind==='area'?0:r.h*.33))*100+'%',width:r.w*100+'%',height:r.h*(note.kind==='area'?100:62)+'%'}}/>)}
+          </div>);
+        const selectedArea = area ?? props.areaSelection;
+        const draft = selectedArea?.page === page ? selectedArea.rects[0] : null;
         return <div data-page={page} key={page} ref={node => {pages.current[page - 1] = node;}}
           className={extracted ? 'extracted pdf-extracted' : 'pdf-page'}
           style={extracted ? undefined : {width:pageWidth, height:pageWidth * sizes[page - 1]}}>
           {extracted ? <><b>第 {page} 页</b><p>{text || '此页无可提取文字，需要 OCR。'}</p></> :
-            <>{mounted && pdf && <PageCanvas pdf={pdf} page={page} width={pageWidth}/>}<div className="highlight-layer">{marks}</div></>}
+            <>{mounted && pdf && <PageCanvas pdf={pdf} page={page} width={pageWidth}/>}<div className="highlight-layer">{marks}
+              {draft && <span className="region-draft" style={{left:`${draft.x * 100}%`,top:`${draft.y * 100}%`,width:`${draft.w * 100}%`,height:`${draft.h * 100}%`}}/>}
+            </div></>}
         </div>;
       })}
     </div>

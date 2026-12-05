@@ -1,6 +1,7 @@
 """Regression checks for the v2 contracts that connect the browser and storage."""
 import json
 import io
+import sqlite3
 import zipfile
 
 import pymupdf
@@ -31,6 +32,49 @@ def test_note_segments_version_and_offset(client):
     updated=client.patch('/api/papers/'+paper['id'],json={'read_page':2,'read_offset':.5})
     assert updated.status_code==200
     assert updated.json()['read_page']==2 and updated.json()['read_offset']==.5
+
+
+def test_study_board_links_two_pdfs_and_keeps_annotations_consistent(client, tmp_path):
+    first = article(client)
+    with pymupdf.open() as doc:
+        doc.new_page().draw_rect(pymupdf.Rect(50, 50, 120, 120))
+        second = client.post('/api/import/pdf', files={'file': ('figure.pdf', doc.tobytes(), 'application/pdf')}).json()
+    base = '/api/study-boards'
+    board = client.post(base, json={'name':'Evidence comparison', 'paper_ids':[first['id']]}).json()
+    url = f"{base}/{board['id']}"
+    branch = client.patch(url, json={'operation':'add_card','title':'Methods','body':'My note'}).json()
+    parent = branch['selected']
+    assert branch['cards'][0]['body'] == 'My note'
+    annotation = {'paper_id':second['id'],'kind':'area','file_hash':second['pdf_hash'],
+                  'segments':[{'page':1,'rects':[{'x':.1,'y':.2,'w':.25,'h':.3}]}]}
+    request = {'operation':'add_card','parent':parent,'annotation':annotation}
+    assert client.patch(url, json=request).status_code == 400
+    assert client.patch(url, json={'operation':'add_paper','paper_id':second['id']}).is_success
+    assert client.patch(url, json=request | {'title':'x'*161}).status_code == 400
+    assert client.get('/api/notes', params={'paper_id':second['id']}).json() == []
+    invalid = annotation | {'segments':[{'page':1,'rects':[{'x':.9,'y':.1,'w':.25,'h':.2}]}]}
+    assert client.patch(url, json=request | {'annotation':invalid}).status_code == 400
+    assert client.patch(url, json=request | {'annotation':annotation | {'file_hash':'stale'}}).status_code == 400
+    added = client.patch(url, json=request).json()
+    child = added['cards'][-1]
+    assert child['parent'] == parent and child['source']['kind'] == 'area'
+    assert child['source']['segments'] == annotation['segments']
+    assert client.patch(url, json={'operation':'edit_card','card_id':parent,'title':'Methods',
+                                   'parent':child['id']}).status_code == 400
+    note_id = child['source']['id']
+    duplicate = client.patch(url, json={'operation':'add_card','note_id':note_id}).json()
+    assert duplicate['selected'] == child['id'] and len(duplicate['cards']) == 2
+    archive = zipfile.ZipFile(io.BytesIO(client.get('/api/backup').content))
+    backup_file = tmp_path / 'papernest.sqlite3'
+    backup_file.write_bytes(archive.read('papernest.sqlite3'))
+    connection = sqlite3.connect(backup_file)
+    try:
+        saved = json.loads(connection.execute('SELECT data FROM study_boards WHERE id=?', (board['id'],)).fetchone()[0])
+        assert saved['cards'][-1]['note_id'] == note_id
+    finally:
+        connection.close()
+    assert client.delete('/api/notes/'+note_id).is_success
+    assert client.get(url).json()['cards'][-1]['source'] is None
 
 
 def test_search_results_isolation_and_subscription(client, monkeypatch):

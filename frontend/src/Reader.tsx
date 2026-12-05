@@ -1,6 +1,6 @@
 import {SharePaper} from './Groups';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Download, Highlighter, Languages, LoaderCircle, NotebookPen, PanelRight, X} from 'lucide-react';
+import {ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Download, GitBranch, Highlighter, Languages, LoaderCircle, NotebookPen, PanelRight, X} from 'lucide-react';
 import {api, safeUrl} from './api';
 import type {Note, Paper, Summary} from './api';
 import PdfViewport, {noteSegments} from './PdfViewport';
@@ -8,7 +8,7 @@ import type {PdfView, Position, SelectedText} from './PdfViewport';
 import ReadingMarkdown from './ReadingMarkdown';
 import {MindMaps, RelatedPapers} from './ResearchTools';
 
-type Props = {id:string; directionId:string; initialNote?:string; initialAnchor?:{page:number;quote:string;hash:string}; autoTranslate?:boolean; back:()=>void; notify:(text:string)=>void; courses:(query:string)=>void};
+type Props = {id:string; directionId:string; initialNote?:string; initialAnchor?:{page:number;quote:string;hash:string}; autoTranslate?:boolean; back:()=>void; notify:(text:string)=>void; courses:(query:string)=>void; openStudy:(paper:Paper)=>void};
 const colors = {mint:'薄荷绿', sky:'雾蓝', lavender:'淡紫', rose:'蔷薇粉', amber:'杏黄'};
 function Palette({value, change}:{value:string; change:(v:string)=>void}) {
   return <div className="ink-palette" aria-label="标注颜色">{Object.entries(colors).map(([key,label]) =>
@@ -17,7 +17,7 @@ function Palette({value, change}:{value:string; change:(v:string)=>void}) {
 const preferredTab = () => localStorage.getItem('papernest-reader-tab') === 'notes' ? 'notes' : 'summary';
 const errorText = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
 
-export default function Reader({id, directionId, initialNote, initialAnchor, autoTranslate = true, back, notify, courses}: Props) {
+export default function Reader({id, directionId, initialNote, initialAnchor, autoTranslate = true, back, notify, courses, openStudy}: Props) {
   const [paper, setPaper] = useState<Paper>();
   const [notes, setNotes] = useState<Note[]>([]);
   const [tab, setTab] = useState(initialNote ? 'notes' : preferredTab);
@@ -268,6 +268,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
           await api('/papers/' + id, 'PATCH', {status:e.target.value, saved:true}); await refresh();
         })}>{['未读', '稍后读', '正在读', '已读'].map(value => <option key={value}>{value}</option>)}</select>
         {paper.pdf_file && <a className="button" href={'/api/papers/' + id + '/pdf'} target="_blank" rel="noreferrer"><Download size={15}/>另存 PDF</a>}
+        <button onClick={() => openStudy(paper)}><GitBranch size={15}/>专题导图</button>
         <button onClick={() => setRelations(true)}>文献图谱</button>
       </div>
     </div>
@@ -326,7 +327,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
           {tab === 'notes' && <>
             {overlapping.length > 0 && <div className="note-choices"><strong>选择重叠的笔记</strong>{overlapping.map(id => {
               const entry = notes.find(n => n.id === id);
-              return entry && <button key={id} onClick={() => selectNote(entry, false)}>{(entry.text || entry.quote).slice(0, 85)}</button>;
+              return entry && <button key={id} onClick={() => selectNote(entry, false)}>{(entry.text || entry.quote || '第 '+entry.page+' 页框选').slice(0, 85)}</button>;
             })}</div>}
             {composing ? <div className="note-compose">
               {selection && <blockquote className="note-excerpt">{selection.quote}</blockquote>}
@@ -346,6 +347,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
                 <button className="note-jump" onClick={()=>selectNote(entry,true)}>
                   <small>{entry.file_hash && entry.file_hash!==paper.pdf_hash?'其他版本':entry.page?'第 '+entry.page+' 页 ↗':'自由笔记'}</small>
                   {entry.text && <b>{entry.text}</b>}{entry.quote && <span className="note-excerpt">{entry.quote}</span>}
+                  {entry.kind==='area' && <span className="note-excerpt">框选区域</span>}
                 </button>
                 {entry.quote&&entry.file_hash===paper.pdf_hash&&<button className="text-button" onClick={()=>{setShareBody(entry.text);setShareAnchor({page:entry.page,hash:entry.file_hash,quote:entry.quote});}}>分享这条笔记</button>}
                 <button className="note-edit"  aria-label="编辑笔记" onClick={()=>{setEditing(entry.id);setEditText(entry.text);setEditInk(entry.color || 'mint');}}>编辑</button>

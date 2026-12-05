@@ -1,0 +1,222 @@
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import type {PointerEvent as ReactPointerEvent} from 'react';
+import {ChevronDown, ChevronRight, Focus, Hand, Highlighter, Maximize2, Minus, Plus, Scan} from 'lucide-react';
+import type {Note} from './api';
+
+export type StudyCard = {id:string; parent:string|null; title:string; body:string; links?:string[]; note_id?:string; source?:Note|null};
+type Point = {x:number; y:number};
+type Camera = Point & {scale:number};
+type PlacedCard = Point & {id:string; card?:StudyCard; children:number};
+const CARD_WIDTH = 208;
+const CARD_HEIGHT = 84;
+const COLUMN = 270;
+const ROW = 113;
+
+function places(cards: StudyCard[], folded: Set<string>) {
+  const children = new Map<string, StudyCard[]>();
+  for (const card of cards) {
+    const key = card.parent ?? '';
+    const list = children.get(key) ?? [];
+    list.push(card);
+    children.set(key, list);
+  }
+  const nodes: PlacedCard[] = [];
+  const edges: {from:PlacedCard; to:PlacedCard}[] = [];
+  let row = 0;
+  function walk(id: string, level: number, card?: StudyCard): PlacedCard {
+    const list = children.get(id) ?? [];
+    const descendants = folded.has(id) ? [] : list.map(child => walk(child.id, level + 1, child));
+    const y = descendants.length ? (descendants[0].y + descendants.at(-1)!.y) / 2 : row++ * ROW;
+    const node = {id, card, x:level * COLUMN, y, children:list.length};
+    nodes.push(node);
+    for (const descendant of descendants) edges.push({from:node,to:descendant});
+    return node;
+  }
+  walk('', 0);
+  const visible = new Map(nodes.map(node=>[node.id,node]));
+  const links = nodes.flatMap(from=>(from.card?.links ?? []).flatMap(id=>{
+    const to=visible.get(id);
+    return to?[{from,to}]:[];
+  }));
+  return {nodes, edges, links};
+}
+
+function pinch(points: Map<number, Point>) {
+  const [a,b] = [...points.values()];
+  return {x:(a.x+b.x)/2, y:(a.y+b.y)/2, distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+}
+
+export default function StudyMap({name, cards, selected, focus, choose, add, sourceLabel}: {
+  name:string; cards:StudyCard[]; selected:string; focus:{id:string; sequence:number}|null;
+  choose:(id:string)=>void; add:()=>void; sourceLabel:(note:Note)=>string;
+}) {
+  const surface = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const camera = useRef<Camera>({x:36,y:40,scale:1});
+  const pointers = useRef(new Map<number, Point>());
+  const [percent, setPercent] = useState(100);
+  const [dragging, setDragging] = useState(false);
+  const [folded, setFolded] = useState(new Set<string>());
+  const lastFocus = useRef<number | undefined>(undefined);
+  const fitted = useRef(false);
+  const {nodes, edges, links} = useMemo(() => places(cards,folded), [cards,folded]);
+
+  function paint(next: Camera, smooth = false) {
+    camera.current = next;
+    if (layer.current) {
+      layer.current.style.transition = smooth ? 'transform 200ms cubic-bezier(.2,.65,.3,1)' : 'none';
+      layer.current.style.transform = `translate(${next.x}px,${next.y}px) scale(${next.scale})`;
+    }
+    setPercent(Math.round(next.scale * 100));
+  }
+  function zoom(factor: number, from?: Point, to?: Point) {
+    const view = surface.current;
+    if (!view) return;
+    const current = camera.current;
+    const scale = Math.min(2.5, Math.max(.25,current.scale * factor));
+    const anchor = from ?? {x:view.clientWidth / 2,y:view.clientHeight / 2};
+    const end = to ?? anchor;
+    paint({x:end.x-(anchor.x-current.x)*scale/current.scale,
+      y:end.y-(anchor.y-current.y)*scale/current.scale,scale});
+  }
+  function fit() {
+    const view = surface.current;
+    if (!view?.clientWidth || !view.clientHeight) return;
+    const width = Math.max(...nodes.map(node=>node.x)) + CARD_WIDTH;
+    const height = Math.max(...nodes.map(node=>node.y)) + CARD_HEIGHT;
+    const scale = Math.max(.25,Math.min(1,(view.clientWidth-64)/width,(view.clientHeight-54)/height));
+    paint({x:Math.max(24,(view.clientWidth-width*scale)/2),y:Math.max(24,(view.clientHeight-height*scale)/2),scale},true);
+  }
+  function center(node: PlacedCard) {
+    const view = surface.current;
+    if (!view?.clientWidth || !view.clientHeight) return false;
+    const scale = Math.max(.72, camera.current.scale);
+    paint({x:view.clientWidth/2-(node.x+CARD_WIDTH/2)*scale,
+      y:view.clientHeight/2-(node.y+CARD_HEIGHT/2)*scale,scale},true);
+    return true;
+  }
+
+  useLayoutEffect(() => {
+    const view = surface.current;
+    if (!view) return;
+    const observer = new ResizeObserver(() => {
+      if (!fitted.current && view.clientWidth && view.clientHeight) {fitted.current=true; fit();}
+      if (focus && lastFocus.current !== focus.sequence) {
+        const node = nodes.find(item=>item.id===focus.id);
+        if (node && center(node)) lastFocus.current=focus.sequence;
+      }
+    });
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, [nodes,focus]);
+
+  useLayoutEffect(() => {
+    if (!focus || lastFocus.current === focus.sequence) return;
+    const node = nodes.find(item=>item.id===focus.id);
+    if (node) {
+      if (center(node)) lastFocus.current=focus.sequence;
+      return;
+    }
+    const byId = new Map(cards.map(card=>[card.id,card]));
+    const visible = new Set(folded);
+    for (let ancestor = byId.get(focus.id)?.parent; ancestor; ancestor=byId.get(ancestor)?.parent) {
+      visible.delete(ancestor);
+    }
+    if (visible.size !== folded.size) setFolded(visible);
+  }, [focus,nodes,cards,folded]);
+
+  useEffect(() => {
+    const view=surface.current;
+    if (!view) return;
+    function wheel(e: WheelEvent) {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const rect=view!.getBoundingClientRect();
+        zoom(Math.exp(-e.deltaY * .008),{x:e.clientX-rect.left,y:e.clientY-rect.top});
+      } else {
+        const rate=e.deltaMode===1?16:1;
+        paint({...camera.current,x:camera.current.x-(e.deltaX+(e.shiftKey?e.deltaY:0))*rate,
+          y:camera.current.y-(e.shiftKey?0:e.deltaY)*rate});
+      }
+    }
+    view.addEventListener('wheel',wheel,{passive:false});
+    return () => view.removeEventListener('wheel',wheel);
+  }, []);
+
+  function local(e: ReactPointerEvent<HTMLDivElement>) {
+    const rect=e.currentTarget.getBoundingClientRect();
+    return {x:e.clientX-rect.left,y:e.clientY-rect.top};
+  }
+  function begin(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId,local(e));
+    setDragging(true);
+  }
+  function move(e: ReactPointerEvent<HTMLDivElement>) {
+    const previous = pointers.current.get(e.pointerId);
+    if (!previous) return;
+    const point=local(e);
+    const before=pointers.current.size>=2?pinch(pointers.current):null;
+    pointers.current.set(e.pointerId,point);
+    if (before) {
+      const after=pinch(pointers.current);
+      zoom(after.distance/before.distance,before,after);
+    } else paint({...camera.current,x:camera.current.x+point.x-previous.x,y:camera.current.y+point.y-previous.y});
+  }
+  function end(e: ReactPointerEvent<HTMLDivElement>) {
+    pointers.current.delete(e.pointerId);
+    if (!pointers.current.size) setDragging(false);
+  }
+
+  return <>
+    <div ref={surface} className={'study-map-surface'+(dragging?' is-dragging':'')} tabIndex={0}
+      role="region" aria-label="专题导图画布" onPointerDown={begin} onPointerMove={move} onPointerUp={end} onLostPointerCapture={end}
+      onKeyDown={e=>{
+        if(e.target!==e.currentTarget) return;
+        const direction:Record<string,Point>={ArrowLeft:{x:80,y:0},ArrowRight:{x:-80,y:0},ArrowUp:{x:0,y:80},ArrowDown:{x:0,y:-80}};
+        const delta=direction[e.key];
+        if(delta) {e.preventDefault();paint({...camera.current,x:camera.current.x+delta.x,y:camera.current.y+delta.y});}
+        if(e.key==='+'||e.key==='=') zoom(1.2);
+        if(e.key==='-') zoom(1/1.2);
+        if(e.key==='0') fit();
+      }}>
+      <div className="study-map-layer" ref={layer} style={{transform:'translate(36px,40px)'}}>
+        <svg className="study-map-edges" aria-hidden="true">{edges.map(({from,to})=>{
+          const x=from.x+CARD_WIDTH, a=from.y+CARD_HEIGHT/2, b=to.y+CARD_HEIGHT/2, mid=(x+to.x)/2;
+          return <path key={to.id} d={`M${x},${a} C${mid},${a} ${mid},${b} ${to.x},${b}`}/>;
+        })}{links.map(({from,to})=>{
+          const x=from.x+CARD_WIDTH, y=from.y+CARD_HEIGHT/2, a=to.x+CARD_WIDTH, b=to.y+CARD_HEIGHT/2;
+          const control=Math.max(x,a)+40;
+          return <path key={from.id+'-'+to.id} className="study-related-edge" d={`M${x},${y} C${control},${y} ${control},${b} ${a},${b}`}/>;
+        })}</svg>
+        {nodes.map(({id,card,x,y,children})=><div key={id} className="study-node-position" style={{left:x,top:y,width:CARD_WIDTH,height:CARD_HEIGHT}}>
+          <button type="button" className={'study-node'+(!card?' study-root':'')+(selected===id?' is-selected':'')}
+            aria-pressed={selected===id} data-color={card?.source?.color} title={card?.title || name} onClick={()=>choose(id)}>
+            <strong>{card?.title || name}</strong>
+            {card?.source ? <small className="study-node-source">{card.source.kind==='area'?<Scan size={12}/>:<Highlighter size={12}/>}
+              <span>{sourceLabel(card.source)}</span><b>第 {card.source.page} 页</b></small> : card?.note_id ? <small>原标注已删除</small> :
+              <small>{card ? '笔记' : `${cards.length} 张卡片`}</small>}
+          </button>
+          {card && children>0 && <button type="button" className="study-fold" aria-label={(folded.has(id)?'展开 ':'折叠 ')+card.title}
+            aria-expanded={!folded.has(id)} onClick={()=>setFolded(previous=>{
+              const next=new Set(previous);
+              if(next.has(id)) next.delete(id); else next.add(id);
+              return next;
+            })}>{folded.has(id)?<ChevronRight size={13}/>:<ChevronDown size={13}/>}</button>}
+        </div>)}
+      </div>
+    </div>
+    <div className="study-map-controls">
+      <span className="study-map-hint"><Hand size={14}/>拖动平移</span>
+      <div className="study-control-group">
+        <button type="button" aria-label="缩小导图" onClick={()=>zoom(1/1.2)}><Minus size={16}/></button>
+        <output aria-label="导图缩放比例">{percent}%</output>
+        <button type="button" aria-label="放大导图" onClick={()=>zoom(1.2)}><Plus size={16}/></button>
+        <button type="button" aria-label="适应导图" title="适应画布" onClick={fit}><Maximize2 size={15}/></button>
+        <button type="button" aria-label="定位当前卡片" title="定位当前卡片" onClick={()=>{const node=nodes.find(item=>item.id===selected);if(node) center(node);}}><Focus size={15}/></button>
+      </div>
+      <button type="button" className="study-add-card" onClick={add}><Plus size={15}/>{selected?'添加子卡片':'添加卡片'}</button>
+    </div>
+  </>;
+}
