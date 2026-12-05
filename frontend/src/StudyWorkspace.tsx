@@ -1,18 +1,19 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
-import {ArrowLeft, BookOpen, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, Pencil, Plus, Scan, Search, SplitSquareHorizontal, X} from 'lucide-react';
+import {ArrowLeft, BookOpen, ChevronRight, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, Pencil, Plus, Scan, Search, SplitSquareHorizontal, X} from 'lucide-react';
 import {api} from './api';
 import type {Note, Paper} from './api';
 import type {Position} from './PdfViewport';
 import StudyDocument from './StudyDocument';
 import type {AnnotationDraft, Arrival} from './StudyDocument';
 import StudyMap from './StudyMap';
-import type {StudyCard} from './StudyMap';
+import type {CardDrop, StudyCard, StudyFocus} from './StudyMap';
 import ReadingMarkdown from './ReadingMarkdown';
 import './study.css';
 
 export type StudyEntry = {paper?:Paper; collection?:string};
 type Overview = {id:string; name:string; paper_ids:string[]; updated:string};
+type ListedBoard = Overview & {card_count:number};
 type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; selected?:string};
 type Doc = {paper:Paper; notes:Note[]};
 type Location = {id:string; position:Position; hash:string};
@@ -20,6 +21,7 @@ type Layout = 'split'|'document'|'map';
 const inks = [['mint','薄荷绿'],['sky','雾蓝'],['lavender','淡紫'],['rose','蔷薇粉'],['amber','杏黄']];
 const errorText = (error:unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
 const boardApi = '/study-boards';
+const updatedDate = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'short',day:'numeric'});
 
 function StudyDialog({title, close, children}:{title:string; close:()=>void; children:ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null);
@@ -30,18 +32,24 @@ function StudyDialog({title, close, children}:{title:string; close:()=>void; chi
   </dialog>;
 }
 
-export default function StudyWorkspace({entry, back}:{entry:StudyEntry; back:()=>void}) {
-  const [boards,setBoards]=useState<Overview[]>();
+export default function StudyWorkspace({entry, back, onFocus}:{entry:StudyEntry; back?:()=>void; onFocus:(open:boolean)=>void}) {
+  const [boards,setBoards]=useState<ListedBoard[]>();
   const [board,setBoard]=useState<Board>();
   const [name,setName]=useState((entry.collection || entry.paper?.title || '').slice(0,100));
+  const [query,setQuery]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
 
   function refresh() {
     setError('');
-    void api<Overview[]>(boardApi).then(setBoards).catch(err=>setError(errorText(err)));
+    void api<ListedBoard[]>(boardApi).then(setBoards).catch(err=>setError(errorText(err)));
   }
   useEffect(refresh,[]);
+  const open=Boolean(board);
+  useLayoutEffect(()=>{
+    onFocus(open);
+    return ()=>onFocus(false);
+  },[open,onFocus]);
 
   async function enter(id?:string) {
     setBusy(true);
@@ -58,6 +66,7 @@ export default function StudyWorkspace({entry, back}:{entry:StudyEntry; back:()=
           ? await api<Paper[]>('/papers?view=library&collection='+encodeURIComponent(entry.collection))
           : entry.paper ? [entry.paper] : [];
         setBoard(await api<Board>(boardApi,'POST',{name,paper_ids:papers.map(paper=>paper.id)}));
+        setName('');
       }
     } catch(err) {setError(errorText(err));}
     finally {setBusy(false);}
@@ -66,11 +75,12 @@ export default function StudyWorkspace({entry, back}:{entry:StudyEntry; back:()=
   if(board) return <OpenStudy key={board.id} initial={board} initialPaper={entry.paper?.id}
     back={()=>{setBoard(undefined);refresh();}}/>;
 
+  const visible=boards?.filter(item=>item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   return <section className="study-start">
-    <button className="text-button" onClick={back}><ArrowLeft size={16}/>返回{entry.paper?'论文阅读':'论文库'}</button>
+    {back&&<button className="text-button" onClick={back}><ArrowLeft size={16}/>返回{entry.paper?'论文阅读':'论文库'}</button>}
     <div className="study-start-head">
       <span className="study-start-icon"><GitBranch size={24}/></span>
-      <h1>专题导图</h1>
+      <h1>专题学习</h1>
       <p>打开一张导图，把多篇论文的摘录、图表和研究笔记放在一起。</p>
     </div>
     <form className="study-start-create" onSubmit={e=>{e.preventDefault();void enter();}}>
@@ -81,14 +91,31 @@ export default function StudyWorkspace({entry, back}:{entry:StudyEntry; back:()=
       {entry.paper && <small>当前论文会加入专题</small>}
     </form>
     {error && <div className="alert" role="alert">{error}<button onClick={refresh}>重试</button></div>}
-    <div className="study-start-list">
-      {boards?.map(item=><button key={item.id} disabled={busy} onClick={()=>void enter(item.id)}
-        aria-label={(entry.paper&&!item.paper_ids.includes(entry.paper.id)?'加入论文并打开 ':'打开专题 ')+item.name}>
-        <GitBranch size={18}/><span><strong>{item.name}</strong><small>{item.paper_ids.length} 篇论文</small></span>
-        {entry.paper&&!item.paper_ids.includes(entry.paper.id)&&<Plus size={16}/>}
-      </button>)}
+    <section aria-label="我的学习专题">
+      <header className="study-start-list-head">
+        <h2>我的专题 {boards&&<small>{boards.length}</small>}</h2>
+        {!!boards?.length&&<label className="search-field"><Search size={16}/>
+          <input aria-label="搜索专题" placeholder="搜索专题名称" value={query} onChange={e=>setQuery(e.target.value)}/>
+        </label>}
+      </header>
+      <div className="study-start-list">
+        {visible?.map(item=>{
+          const adding=entry.paper&&!item.paper_ids.includes(entry.paper.id);
+          return <button className="study-overview" key={item.id} disabled={busy} onClick={()=>void enter(item.id)}
+            aria-label={(adding?'加入论文并打开 ':'打开专题 ')+item.name}>
+            <span className="study-overview-top"><span className="study-overview-icon"><GitBranch size={18}/></span>
+              {adding?<Plus size={17}/>:<ChevronRight size={17}/>}
+            </span>
+            <strong>{item.name}</strong>
+            <span className="study-overview-meta">{item.paper_ids.length} 篇论文 <span>·</span> {item.card_count ?? 0} 张卡片</span>
+            <small>更新于 {updatedDate.format(new Date(item.updated))}</small>
+          </button>;
+        })}
+      </div>
       {!boards && !error && <p className="loading-line"><LoaderCircle size={16} className="spin"/> 正在读取专题</p>}
-    </div>
+      {boards?.length===0 && <div className="study-overview-empty">还没有专题。创建第一个专题后，就可以把相关论文放进同一张导图。</div>}
+      {!!boards?.length && !visible?.length && <div className="study-overview-empty">没有匹配的专题。</div>}
+    </section>
   </section>;
 }
 
@@ -98,7 +125,7 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
   const [article,setArticle]=useState<Doc>();
   const [arrival,setArrival]=useState<Arrival>();
   const [selected,setSelected]=useState('');
-  const [focus,setFocus]=useState<{id:string;sequence:number}|null>(null);
+  const [focus,setFocus]=useState<StudyFocus|null>(null);
   const [active,setActive]=useState('');
   const [draft,setDraft]=useState<AnnotationDraft|null>(null);
   const [draftParent,setDraftParent]=useState('');
@@ -272,6 +299,14 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
       center(next.selected);
     });
   }
+  function moveCard(id:string, target:CardDrop) {
+    void change({operation:'move_card',card_id:id,target_id:target.id||null,placement:target.placement},next=>{
+      if(!next.selected) return;
+      if(selected!==next.selected) setPreview('');
+      setSelected(next.selected);
+      setFocus({id:next.selected,sequence:++counter.current,ifOutside:true});
+    });
+  }
   function showLibrary() {
     setPicker(true);
     setDialogError('');
@@ -399,7 +434,8 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
               onClick={()=>setLayout(shown==='map'?'split':'map')}>{shown==='map'?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>}
           </div>
         </div>
-        <StudyMap name={board.name} cards={board.cards} selected={selected} focus={focus} choose={choose} add={()=>edit('new')} sourceLabel={sourceName}/>
+        <StudyMap name={board.name} cards={board.cards} selected={selected} focus={focus} choose={choose} add={()=>edit('new')}
+          sourceLabel={sourceName} moveCard={moveCard} movingBlocked={busy}/>
         {card ? <div className="study-inspector">
           <div className="study-inspector-head">
             <div><small>{source?'论文摘录':'专题笔记'}</small><h3>{card.title}</h3></div>

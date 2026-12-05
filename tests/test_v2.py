@@ -77,6 +77,35 @@ def test_study_board_links_two_pdfs_and_keeps_annotations_consistent(client, tmp
     assert client.get(url).json()['cards'][-1]['source'] is None
 
 
+def test_study_board_moves_branches_and_persists_sibling_order(client):
+    board = client.post('/api/study-boards',json={'name':'Arrange evidence'}).json()
+    url = '/api/study-boards/' + board['id']
+
+    def add(title, parent=None):
+        return client.patch(url,json={'operation':'add_card','title':title,'parent':parent}).json()['selected']
+
+    first = add('First branch')
+    child = add('Evidence',first)
+    second = add('Second branch')
+    third = add('Third branch')
+
+    def move(card, target, placement):
+        return client.patch(url,json={'operation':'move_card','card_id':card,'target_id':target,'placement':placement})
+
+    assert move(first, child, 'child').status_code == 400
+    assert move(first, child, 'after').status_code == 400
+    assert move(third, first, 'before').is_success
+    assert move(third, second, 'after').is_success
+    assert move(third, second, 'after').is_success
+    rows = client.get(url).json()['cards']
+    assert [card['id'] for card in rows if card['parent'] is None] == [first,second,third]
+    assert move(first, second, 'child').is_success
+    rows = {card['id']:card for card in client.get(url).json()['cards']}
+    assert rows[first]['parent'] == second and rows[child]['parent'] == first
+    assert move(first, None, 'child').is_success
+    assert [card['id'] for card in client.get(url).json()['cards'] if card['parent'] is None] == [second,third,first]
+
+
 def test_search_results_isolation_and_subscription(client, monkeypatch):
     async def provider(source,query,**kwargs):
         record=sources.make_paper(title=query+' methods',abstract=query+' evidence',published='2025-04-15',

@@ -41,6 +41,7 @@ def _present(conn, board):
 def list_boards():
     return [
         {key: board[key] for key in ('id', 'name', 'paper_ids', 'updated')}
+        | {'card_count': len(board['cards'])}
         for board in sorted(db.all_rows('study_boards'), key=lambda item: item['updated'], reverse=True)
     ]
 
@@ -120,6 +121,32 @@ def _add_card(conn, board, cards, values, annotation):
     return card['id']
 
 
+def _move_card(ordered, cards, card, values):
+    placement = values.get('placement')
+    target_id = values.get('target_id')
+    if placement not in ('before', 'after', 'child'):
+        raise ValueError('请选择有效的放置位置。')
+    if target_id == card['id']:
+        raise ValueError('请选择其他卡片作为目标。')
+    if target_id is not None and (not isinstance(target_id, str) or target_id not in cards):
+        raise ValueError('目标卡片不存在。')
+    if placement == 'child':
+        parent = target_id
+    elif target_id is not None:
+        parent = cards[target_id]['parent']
+    else:
+        raise ValueError('专题根节点只能接收子卡片。')
+    _card_parent(cards, parent, card['id'])
+
+    ordered.remove(card)
+    card['parent'] = parent
+    if placement == 'child':
+        ordered.append(card)
+    else:
+        index = ordered.index(cards[target_id])
+        ordered.insert(index + (placement == 'after'), card)
+
+
 def edit(bid, values, annotation=None):
     operation = values.get('operation')
     with db.connect() as conn:
@@ -137,7 +164,7 @@ def edit(bid, values, annotation=None):
             board['name'] = _required_text(values.get('name'), '请输入 1–100 字的专题名称。', 100)
         elif operation == 'add_card':
             selected = _add_card(conn, board, cards, values, annotation)
-        elif operation in ('edit_card', 'delete_card'):
+        elif operation in ('edit_card', 'delete_card', 'move_card'):
             card = cards.get(values.get('card_id'))
             if not card:
                 raise HTTPException(404, '卡片不存在。')
@@ -148,6 +175,9 @@ def edit(bid, values, annotation=None):
                     if card['id'] in child.get('links', []):
                         child['links'].remove(card['id'])
                 board['cards'].remove(card)
+            elif operation == 'move_card':
+                _move_card(board['cards'], cards, card, values)
+                selected = card['id']
             else:
                 card['title'] = _required_text(values.get('title'), '请输入 1–160 字的卡片标题。', 160)
                 card['parent'] = _card_parent(cards, values.get('parent', card['parent']), card['id'])

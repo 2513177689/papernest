@@ -28,6 +28,39 @@ with pymupdf.open() as second:
 STUDY_SERVER = SERVER.replace("uvicorn.run('backend.app:app'", SECOND_PAPER + "\nuvicorn.run('backend.app:app'")
 
 
+def drag_card(page, source, target, placement, touch=False):
+    source.scroll_into_view_if_needed()
+    target.scroll_into_view_if_needed()
+    a, b = source.bounding_box(), target.bounding_box()
+    vertical = {'before': .12, 'after': .86, 'child': .5}[placement]
+    origin = {'x':a['x'] + a['width']/2, 'y':a['y'] + a['height']/2}
+    destination = {'x':b['x'] + b['width']/2, 'y':b['y'] + b['height']*vertical}
+    session = page.context.new_cdp_session(page) if touch else None
+    try:
+        if session:
+            session.send('Emulation.setTouchEmulationEnabled', {'enabled':True})
+            session.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[origin]})
+        else:
+            page.mouse.move(**origin)
+            page.mouse.down()
+        expect(page.locator('.study-drag-ghost')).to_be_visible()
+        if session:
+            session.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[destination]})
+        else:
+            page.mouse.move(**destination, steps=10)
+        expect(target.locator('..')).to_have_attribute('data-drop', placement)
+        with page.expect_response(lambda response: response.request.method=='PATCH' and '/api/study-boards/' in response.url) as response:
+            if session:
+                session.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+            else:
+                page.mouse.up()
+        assert response.value.ok
+    finally:
+        if session:
+            session.send('Emulation.setTouchEmulationEnabled', {'enabled':False})
+            session.detach()
+
+
 def check(base, claim):
     errors = []
     with sync_playwright() as playwright:
@@ -41,8 +74,10 @@ def check(base, claim):
         page.get_by_text('认领原有的本机论文库', exact=True).click()
         page.get_by_label('一次性认领码').fill(claim)
         page.get_by_role('button', name='注册并登录').click()
-        page.get_by_role('button', name='我的论文库').click()
-        page.get_by_role('button', name='专题导图', exact=True).click()
+        study_nav = page.locator('.sidebar').get_by_role('button', name='专题学习', exact=True)
+        study_nav.click()
+        expect(study_nav).to_have_attribute('aria-current', 'page')
+        expect(page.get_by_role('heading', name='专题学习', exact=True)).to_be_visible()
         topic = '候选区域与论文证据'
         page.get_by_label('新专题名称').fill(topic)
         page.get_by_role('button', name='创建专题').click()
@@ -124,7 +159,26 @@ def check(base, claim):
         page.mouse.up()
         expect(page.get_by_role('region', name='摘录到导图').get_by_text('文字摘录', exact=False)).to_be_visible()
         page.get_by_role('button', name='加入导图', exact=True).click()
-        expect(diagram.get_by_role('button', name='PaperNest reader page 2:', exact=False)).to_have_attribute('aria-pressed','true')
+        fresh = diagram.get_by_role('button', name='PaperNest reader page 2:', exact=False)
+        expect(fresh).to_have_attribute('aria-pressed','true')
+
+        fit = page.get_by_role('button', name='适应导图', exact=True)
+        fit.click()
+        drag_card(page,figure,excerpt,'after')
+        expect(figure).to_have_attribute('aria-pressed','true')
+        expect(first).to_have_attribute('aria-current','page')
+        assert figure.bounding_box()['y'] > excerpt.bounding_box()['y']
+
+        fit.click()
+        root = diagram.get_by_title(topic,exact=True)
+        methods = diagram.get_by_title('方法证据',exact=True)
+        drag_card(page,excerpt,root,'child',touch=True)
+        expect(excerpt).to_have_attribute('aria-pressed','true')
+        assert excerpt.locator('..').evaluate('node=>node.style.left') == methods.locator('..').evaluate('node=>node.style.left')
+        with page.expect_response(lambda response: response.request.method=='PATCH' and '/api/study-boards/' in response.url) as response:
+            excerpt.press('Alt+ArrowUp')
+        assert response.value.ok
+        assert excerpt.bounding_box()['y'] < methods.bounding_box()['y']
 
         divider = page.get_by_role('separator', name='调整文档与导图宽度')
         divider.focus()
@@ -162,12 +216,28 @@ def check(base, claim):
         expect(doc).to_be_hidden()
         page.set_viewport_size({'width':1440,'height':900})
         page.get_by_role('button', name='返回专题列表').click()
+        expect(study_nav).to_be_visible()
+        expect(page.get_by_text('2 篇论文 · 4 张卡片', exact=True)).to_be_visible()
+        overview = os.environ.get('PAPERNEST_STUDY_OVERVIEW_SCREENSHOT')
+        if overview:
+            page.screenshot(path=overview,animations='disabled')
+        page.get_by_label('搜索专题').fill('没有的专题')
+        expect(page.get_by_text('没有匹配的专题。')).to_be_visible()
+        page.get_by_label('搜索专题').fill(topic)
         page.get_by_role('button', name='打开专题 '+topic).click()
         expect(diagram.get_by_role('button', name='候选框覆盖率图')).to_be_visible()
         expect(excerpt).to_be_visible()
+        assert excerpt.locator('..').evaluate('node=>node.style.left') == methods.locator('..').evaluate('node=>node.style.left')
+        assert excerpt.bounding_box()['y'] < methods.bounding_box()['y']
+        page.get_by_role('button', name='返回专题列表').click()
+        page.get_by_role('button', name='我的论文库').click()
+        page.get_by_role('button', name='专题导图', exact=True).click()
+        expect(study_nav).to_have_attribute('aria-current','page')
+        page.get_by_role('button', name='返回论文库', exact=True).click()
+        expect(page.get_by_role('heading', name='我的论文库', exact=True)).to_be_visible()
         browser.close()
     assert not errors, errors
-    print('PASS: cross-PDF cards, source highlighting, framing and preview, split and single panes, zoom, pan, narrow layout, persistent notes.')
+    print('PASS: sidebar and study search, drag reorder and reparent, persisted order, cross-PDF cards, source highlights and regions, split layout, zoom and pan.')
 
 
 if __name__ == '__main__':

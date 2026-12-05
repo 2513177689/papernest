@@ -2,8 +2,12 @@ import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {PointerEvent as ReactPointerEvent} from 'react';
 import {ChevronDown, ChevronRight, Focus, Hand, Highlighter, Maximize2, Minus, Plus, Scan} from 'lucide-react';
 import type {Note} from './api';
+import {useStudyCardDrag} from './useStudyCardDrag';
+import type {CardDrop} from './useStudyCardDrag';
 
 export type StudyCard = {id:string; parent:string|null; title:string; body:string; links?:string[]; note_id?:string; source?:Note|null};
+export type StudyFocus = {id:string;sequence:number;ifOutside?:boolean};
+export type {CardDrop} from './useStudyCardDrag';
 type Point = {x:number; y:number};
 type Camera = Point & {scale:number};
 type PlacedCard = Point & {id:string; card?:StudyCard; children:number};
@@ -46,9 +50,10 @@ function pinch(points: Map<number, Point>) {
   return {x:(a.x+b.x)/2, y:(a.y+b.y)/2, distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
 }
 
-export default function StudyMap({name, cards, selected, focus, choose, add, sourceLabel}: {
-  name:string; cards:StudyCard[]; selected:string; focus:{id:string; sequence:number}|null;
+export default function StudyMap({name, cards, selected, focus, choose, add, sourceLabel, moveCard, movingBlocked}: {
+  name:string; cards:StudyCard[]; selected:string; focus:StudyFocus|null;
   choose:(id:string)=>void; add:()=>void; sourceLabel:(note:Note)=>string;
+  moveCard:(id:string,target:CardDrop)=>void; movingBlocked:boolean;
 }) {
   const surface = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -60,6 +65,8 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
   const lastFocus = useRef<number | undefined>(undefined);
   const fitted = useRef(false);
   const {nodes, edges, links} = useMemo(() => places(cards,folded), [cards,folded]);
+  const cardDrag = useStudyCardDrag({surface,cards,blocked:movingBlocked,onDrop:moveCard,
+    pan:(dx,dy)=>paint({...camera.current,x:camera.current.x+dx,y:camera.current.y+dy})});
 
   function paint(next: Camera, smooth = false) {
     camera.current = next;
@@ -95,6 +102,15 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
       y:view.clientHeight/2-(node.y+CARD_HEIGHT/2)*scale,scale},true);
     return true;
   }
+  function follow(node: PlacedCard) {
+    if(focus?.ifOutside) {
+      const view=surface.current?.getBoundingClientRect();
+      const card=layer.current?.querySelector(`[data-study-target="${CSS.escape(node.id)}"]`)?.getBoundingClientRect();
+      if(view?.width && card && card.left>=view.left && card.right<=view.right &&
+          card.top>=view.top && card.bottom<=view.bottom) return true;
+    }
+    return center(node);
+  }
 
   useLayoutEffect(() => {
     const view = surface.current;
@@ -103,7 +119,7 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
       if (!fitted.current && view.clientWidth && view.clientHeight) {fitted.current=true; fit();}
       if (focus && lastFocus.current !== focus.sequence) {
         const node = nodes.find(item=>item.id===focus.id);
-        if (node && center(node)) lastFocus.current=focus.sequence;
+        if (node && follow(node)) lastFocus.current=focus.sequence;
       }
     });
     observer.observe(view);
@@ -114,7 +130,7 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
     if (!focus || lastFocus.current === focus.sequence) return;
     const node = nodes.find(item=>item.id===focus.id);
     if (node) {
-      if (center(node)) lastFocus.current=focus.sequence;
+      if (follow(node)) lastFocus.current=focus.sequence;
       return;
     }
     const byId = new Map(cards.map(card=>[card.id,card]));
@@ -148,7 +164,7 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
     return {x:e.clientX-rect.left,y:e.clientY-rect.top};
   }
   function begin(e: ReactPointerEvent<HTMLDivElement>) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    if (e.button !== 0 || cardDrag.isTracking() || (e.target as HTMLElement).closest('button')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId,local(e));
     setDragging(true);
@@ -170,9 +186,10 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
   }
 
   return <>
-    <div ref={surface} className={'study-map-surface'+(dragging?' is-dragging':'')} tabIndex={0}
+    <div ref={surface} className={'study-map-surface'+(dragging?' is-dragging':'')+(cardDrag.dragged?' is-card-dragging':'')} tabIndex={0}
       role="region" aria-label="专题导图画布" onPointerDown={begin} onPointerMove={move} onPointerUp={end} onLostPointerCapture={end}
       onKeyDown={e=>{
+        if(e.key==='Escape'&&cardDrag.isTracking()) {cardDrag.cancel();return;}
         if(e.target!==e.currentTarget) return;
         const direction:Record<string,Point>={ArrowLeft:{x:80,y:0},ArrowRight:{x:-80,y:0},ArrowUp:{x:0,y:80},ArrowDown:{x:0,y:-80}};
         const delta=direction[e.key];
@@ -190,9 +207,28 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
           const control=Math.max(x,a)+40;
           return <path key={from.id+'-'+to.id} className="study-related-edge" d={`M${x},${y} C${control},${y} ${control},${b} ${a},${b}`}/>;
         })}</svg>
-        {nodes.map(({id,card,x,y,children})=><div key={id} className="study-node-position" style={{left:x,top:y,width:CARD_WIDTH,height:CARD_HEIGHT}}>
+        {nodes.map(({id,card,x,y,children})=><div key={id} className="study-node-position" data-study-target={id}
+          data-drop={cardDrag.hover?.id===id?cardDrag.hover.placement:undefined}
+          data-dragged={cardDrag.dragged?.id===id?true:undefined}
+          style={{left:x,top:y,width:CARD_WIDTH,height:CARD_HEIGHT}}>
           <button type="button" className={'study-node'+(!card?' study-root':'')+(selected===id?' is-selected':'')}
-            aria-pressed={selected===id} data-color={card?.source?.color} title={card?.title || name} onClick={()=>choose(id)}>
+            aria-pressed={selected===id} data-color={card?.source?.color} title={card?.title || name}
+            aria-keyshortcuts={card?'Alt+ArrowUp Alt+ArrowDown':undefined}
+            onPointerDown={card?e=>{if(!pointers.current.size) cardDrag.start(e,card);}:undefined}
+            onPointerMove={cardDrag.move}
+            onPointerUp={e=>cardDrag.end(e,true)}
+            onPointerCancel={cardDrag.end}
+            onLostPointerCapture={cardDrag.end}
+            onContextMenu={card?e=>{if(cardDrag.isTracking()) e.preventDefault();}:undefined}
+            onKeyDown={e=>{
+              if(!card || movingBlocked || !e.altKey || (e.key!=='ArrowUp' && e.key!=='ArrowDown')) return;
+              e.preventDefault();
+              const siblings=cards.filter(item=>item.parent===card.parent);
+              const previous=e.key==='ArrowUp';
+              const target=siblings[siblings.indexOf(card)+(previous?-1:1)];
+              if(target) moveCard(id,{id:target.id,placement:previous?'before':'after'});
+            }}
+            onClick={e=>{if(!cardDrag.consumeClick(id,e.detail)) choose(id);}}>
             <strong>{card?.title || name}</strong>
             {card?.source ? <small className="study-node-source">{card.source.kind==='area'?<Scan size={12}/>:<Highlighter size={12}/>}
               <span>{sourceLabel(card.source)}</span><b>第 {card.source.page} 页</b></small> : card?.note_id ? <small>原标注已删除</small> :
@@ -206,9 +242,15 @@ export default function StudyMap({name, cards, selected, focus, choose, add, sou
             })}>{folded.has(id)?<ChevronRight size={13}/>:<ChevronDown size={13}/>}</button>}
         </div>)}
       </div>
+      <div ref={cardDrag.ghost} className="study-drag-ghost" hidden={!cardDrag.dragged} aria-hidden="true">
+        <strong>{cardDrag.dragged?.title}</strong>
+        <span>{cardDrag.hover
+          ? {before:'移到此卡片之前',after:'移到此卡片之后',child:'成为此卡片的子节点'}[cardDrag.hover.placement]
+          : '拖到目标卡片'}</span>
+      </div>
     </div>
     <div className="study-map-controls">
-      <span className="study-map-hint"><Hand size={14}/>拖动平移</span>
+      <span className="study-map-hint" title="拖动画布平移。长按卡片后拖动可调整顺序或层级。"><Hand size={14}/>长按卡片调整</span>
       <div className="study-control-group">
         <button type="button" aria-label="缩小导图" onClick={()=>zoom(1/1.2)}><Minus size={16}/></button>
         <output aria-label="导图缩放比例">{percent}%</output>
