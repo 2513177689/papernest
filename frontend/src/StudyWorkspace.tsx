@@ -8,6 +8,7 @@ import StudyDocument from './StudyDocument';
 import type {AnnotationDraft, Arrival} from './StudyDocument';
 import StudyMap from './StudyMap';
 import type {CardDrop, StudyCard, StudyFocus} from './StudyMap';
+import type {StudyNodeStyle} from './StudyNodeAppearance';
 import ReadingMarkdown from './ReadingMarkdown';
 import './study.css';
 
@@ -15,7 +16,7 @@ export type StudyEntry = {paper?:Paper; collection?:string};
 type Overview = {id:string; name:string; paper_ids:string[]; updated:string};
 type ListedBoard = Overview & {card_count:number; example?:string};
 type StudyExample = {id:string; name:string; description:string; paper_count:number; card_count:number; installed:boolean};
-type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; detached_note_ids?:string[]; selected?:string; example?:string};
+type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; root_style?:StudyNodeStyle; detached_note_ids?:string[]; selected?:string; example?:string};
 type Doc = {paper:Paper; notes:Note[]};
 type Location = {id:string; position:Position; hash:string};
 type Layout = 'split'|'document'|'map';
@@ -348,11 +349,11 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
     setLibrary(undefined);
     void api<Paper[]>('/papers?view=library').then(setLibrary).catch(err=>setDialogError(errorText(err)));
   }
-  function edit(kind:'new'|'edit') {
+  function edit(kind:'new'|'edit', parentId?:string) {
     setEditor(kind);
     setTitle(kind==='edit'?card?.title ?? '':'');
     setBody(kind==='edit'?card?.body ?? '':'');
-    setParent((kind==='edit'?card?.parent:card?.id) ?? '');
+    setParent((kind==='edit'?card?.parent:parentId ?? card?.id) ?? '');
     setLinks(kind==='edit'?card?.links ?? []:[]);
     setDialogError('');
   }
@@ -364,7 +365,7 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
   const byId=new Map(board.cards.map(item=>[item.id,item]));
   const toRemove=removing?byId.get(removing):undefined;
   const movingChildren=toRemove?board.cards.filter(item=>item.parent===toRemove.id).length:0;
-  const related=(card?.links ?? []).flatMap(id=>byId.has(id)?[byId.get(id)!]:[]);
+  const related=card ? board.cards.filter(item=>card.links?.includes(item.id) || item.links?.includes(card.id)) : [];
   const matching=searching?board.cards.filter(item=>[item.title,item.body,item.source?.quote,item.source?.text,
     item.source&&sourceName(item.source)].some(value=>value?.toLowerCase().includes(query.trim().toLowerCase()))):[];
   const parentChoices=(exclude?:string)=>board.cards.filter(item=>{
@@ -470,9 +471,10 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
               onClick={()=>setLayout(shown==='map'?'split':'map')}>{shown==='map'?<Minimize2 size={15}/>:<Maximize2 size={15}/>}</button>}
           </div>
         </div>
-        <StudyMap name={board.name} cards={board.cards} selected={selected} focus={focus} choose={choose} add={()=>edit('new')}
+        <StudyMap name={board.name} cards={board.cards} rootStyle={board.root_style} selected={selected} focus={focus} choose={choose} add={id=>edit('new',id)}
           sourceLabel={sourceName} moveCard={moveCard} movingBlocked={busy}
-          initialCollapsed={board.example ? initial.cards.filter(item=>!item.parent).slice(1).map(item=>item.id) : undefined}/>
+          saveStyle={(id,style,done)=>void change({operation:'style_node',card_id:id,style},done)}
+          initialCollapsed={board.example ? (board.example==='cir-research' ? initial.cards : initial.cards.filter(item=>!item.parent).slice(1)).map(item=>item.id) : undefined}/>
         {card ? <div className="study-inspector">
           <div className="study-inspector-head">
             <div><small>{source?'论文摘录':'专题笔记'}</small><h3>{card.title}</h3></div>
@@ -494,7 +496,7 @@ function OpenStudy({initial, initialPaper, back}:{initial:Board; initialPaper?:s
           {card.note_id && !source && <small>原标注已从阅读笔记删除。</small>}
           {card.body && <ReadingMarkdown text={card.body}/>}
           {related.length>0&&<div className="study-link-list" aria-label="关联卡片">
-            {related.map(item=><button key={item.id} onClick={()=>center(item.id)}><Link2 size={14}/>{item.title}</button>)}
+            {related.map(item=><button key={item.id} onClick={()=>{center(item.id); if(item.source) jump(item.source);}}><Link2 size={14}/>{item.title}</button>)}
           </div>}
         </div> : <div className="study-map-footer"><span>{board.cards.length?'选择卡片查看笔记和出处':'选中文本或拖出矩形，把第一份摘录加入导图'}</span></div>}
       </section>

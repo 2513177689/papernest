@@ -59,7 +59,9 @@ async def _asset(paper):
         if _matches(content, paper):
             return cache
     try:
-        content = await sources.download_public(paper['pdf_url'])
+        limit = paper.get('download_limit_bytes')
+        content = (await sources.download_public(paper['pdf_url'], max_bytes=limit) if limit
+                   else await sources.download_public(paper['pdf_url']))
     except (httpx.HTTPError, OSError, ValueError) as exc:
         raise ValueError(f"暂时无法下载样例论文《{paper['label']}》，请稍后重试。") from exc
     if not _matches(content, paper):
@@ -99,6 +101,9 @@ def _prepare(template, paths):
                      'title':card['title'], 'body':card.get('body',''), 'links':[ids[key] for key in card.get('links',[])]}
         for card in template['cards']
     }
+    for recipe in template['cards']:
+        if 'style' in recipe:
+            cards[recipe['id']]['style'] = study.node_style(recipe['style'])
     papers, notes = [], []
     for entry in template['papers']:
         stored = paths[entry['id']]
@@ -122,7 +127,8 @@ def _prepare(template, paths):
         if not destination.exists():
             _write_pdf(destination, paths[entry['id']].read_bytes())
     board = {'id':board_id,'example':template['id'],'name':template['name'],
-             'paper_ids':[paper['id'] for paper in papers],'cards':list(cards.values()),'updated':db.now()}
+             'paper_ids':[paper['id'] for paper in papers],'cards':list(cards.values()),'updated':db.now(),
+             'example_styles_applied': True}
     return papers, notes, board
 
 
@@ -144,7 +150,18 @@ async def open_example(slug):
     if template is None:
         return None
     board_id = _board_id(slug)
-    if db.get('study_boards', board_id):
+    if (board := db.get('study_boards', board_id)) is not None:
+        if not board.get('example_styles_applied') and any('style' in card for card in template['cards']):
+            with db.connect() as conn:
+                conn.execute('BEGIN IMMEDIATE')
+                board = study._load(conn, board_id)
+                if not board.get('example_styles_applied'):
+                    styles = {card['title']: card['style'] for card in template['cards'] if 'style' in card}
+                    for card in board['cards']:
+                        if card['title'] in styles and 'style' not in card:
+                            card['style'] = study.node_style(styles[card['title']])
+                    board['example_styles_applied'] = True
+                    conn.execute('UPDATE study_boards SET data=? WHERE id=?', (json.dumps(board, ensure_ascii=False), board_id))
         return study.read(board_id)
     paths = {}
     for paper in template['papers']:

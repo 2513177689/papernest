@@ -86,6 +86,19 @@ def _card_links(cards, targets, card_id=None):
     return list(dict.fromkeys(targets))
 
 
+def node_style(value):
+    choices = {
+        'color': ('jade', 'blue', 'violet', 'amber', 'rose', 'slate'),
+        'shape': ('square', 'rounded', 'pill'),
+        'emphasis': ('standard', 'filled', 'key'),
+    }
+    if not isinstance(value, dict) or any(
+        key not in choices or option not in choices[key] for key, option in value.items()
+    ):
+        raise ValueError('节点样式选项无效。')
+    return value
+
+
 def _add_card(conn, board, cards, values, annotation):
     parent = _card_parent(cards, values.get('parent'))
     note_id = values.get('note_id')
@@ -191,6 +204,15 @@ def edit(bid, values, annotation=None):
             board['name'] = _required_text(values.get('name'), '请输入 1–100 字的专题名称。', 100)
         elif operation == 'add_card':
             selected = _add_card(conn, board, cards, values, annotation)
+        elif operation == 'style_node':
+            card_id = values.get('card_id')
+            style = node_style(values.get('style'))
+            if card_id == '':
+                board['root_style'] = style
+            elif isinstance(card_id, str) and card_id in cards:
+                cards[card_id]['style'] = style
+            else:
+                raise HTTPException(404, '卡片不存在。')
         elif operation in ('edit_card', 'delete_card', 'move_card'):
             card = cards.get(values.get('card_id'))
             if not card:

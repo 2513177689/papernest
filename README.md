@@ -6,11 +6,11 @@ PaperNest 是在本机运行的个人论文发现与阅读工作台，提供方�
 
 Local-first paper discovery and reading workspace with personalized recommendations, AI summaries, PDF annotations, learning resources, and Zotero integration.
 
-当前分支为 **第二版开发**，最近发布标签是 **v0.2.0**。主要界面为中文，适合个人研究与学习。无需模型密钥即可使用基础功能。
+当前文档对应 **第二版专题工作台开发分支 `codex/papernest-study-workspace`**。既有发布标签为 **v0.2.0**。主要界面为中文，适合个人研究与学习。无需模型密钥即可使用基础功能。
 
-第二版加入连续 PDF 阅读、独立滚动侧栏、划词翻译、双向笔记、主动检索与订阅、每日清单、文献图谱与可编辑导图。安装、隔离测试和常驻部署方式见 [第二版运行与验收](docs/v2-运行与验收.md)。
+第二版加入连续 PDF 阅读、独立滚动侧栏、划词翻译、双向笔记、主动检索与订阅、每日清单、文献图谱与可编辑导图。专题工作台支持多篇 PDF 与导图双向定位、框选、节点样式和参考样例，也有账号隔离与研究小组。安装、数据迁移和重构注意点见 [开发交接手册](docs/交接手册.md)，此前的运行记录见 [第二版运行与验收](docs/v2-运行与验收.md)。
 
-[安装](#安装与开发) · [使用指南](docs/usage.md) · [推荐机制](docs/recommendation.md) · [版本记录](CHANGELOG.md)
+[安装](#安装与开发) · [使用指南](docs/usage.md) · [推荐机制](docs/recommendation.md) · [版本记录](CHANGELOG.md) · [开发交接](docs/交接手册.md)
 
 ## 开始使用
 
@@ -28,7 +28,7 @@ Local-first paper discovery and reading workspace with personalized recommendati
 
 ## 已实现
 
-| 模块 | 第一版内容 |
+| 模块 | 现有能力 |
 | --- | --- |
 | 研究方向 | 多方向、研究描述、关键词、排除词、arXiv 分类、作者与会议偏好字段 |
 | 获取 | arXiv、OpenAlex、会议论文集、社区和书目来源；跨源搜索与筛选；DOI、PDF 和 BibTeX/RIS 导入 |
@@ -42,11 +42,13 @@ Local-first paper discovery and reading workspace with personalized recommendati
 | Zotero | 个人文献库连接、集合导入、文献保存、总结与笔记导出、可选 PDF 上传、ID/DOI 去重 |
 | 数据 | BibTeX/RIS 导出、Markdown 笔记导出、含 PDF 的 ZIP 备份与合并恢复（不含密钥） |
 | 图谱与导图 | 以 OpenAlex 为来源的引用和主题图谱；可编辑、保留版本并能返回原文的思维导图 |
+| 专题学习 | 多 PDF 与思维导图并排、文档与卡片双向跳转、框选摘录、卡片拖动、样式与参考样例 |
+| 小组 | 账号与个人库隔离、邀请码、即时消息和可点击通知、共享论文版本及文件 |
 | 运行 | 每日调度、任务状态、失败回退、调用和 token 限额、单价费用估算 |
 
 ## 运行条件与当前边界
 
-- **本地单用户应用**，尚未提供公网登录和多用户隔离，不应直接绑定公网。服务关闭或电脑休眠时不执行定时任务；重新启动会补查当天。
+- 默认监听本机回环地址，支持账号与个人数据隔离。HTTPS 反向代理、会话和单进程部署边界见交接手册。服务关闭或电脑休眠时暂停定时任务，重新启动会检查当天任务。
 - arXiv 每方向每次最多 200 条，OpenAlex 最多 100 条；覆盖不足会在更新记录提示，建议细化方向。当前不保证全学科、全来源无遗漏。
 - 规则分值是相对排序信号，不是论文质量概率。可选向量和 AI 在候选集上精筛；尚未训练学习排序模型。
 - 经典清单包含 100 篇有来源依据的计算机与机器学习基础及教材延伸阅读。尚未自动爬取全网课程书单、综述或引用图来判定“经典”。
@@ -65,7 +67,7 @@ Local-first paper discovery and reading workspace with personalized recommendati
 下载本仓库 ZIP 并解压，或执行：
 
 ```bash
-git clone https://github.com/2513177689/papernest.git
+git clone --branch codex/papernest-study-workspace https://github.com/2513177689/papernest.git
 cd papernest
 ```
 

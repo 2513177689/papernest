@@ -248,3 +248,65 @@
 @media (prefers-reduced-motion: reduce) {
   .study-map-layer { transition:none!important; }
 }
+
+.study-node-add { position:absolute; right:-12px; bottom:5px; width:25px; height:25px; padding:0; display:grid; place-items:center; border-radius:50%; border:1px solid #9bbeb0; background:#fff; color:#235746; z-index:2; }
+.study-node-add:hover, .study-node-add:focus-visible { background:#e0f1e7; border-color:#427961; }
+
+[data-node-tone="jade"]   { --node-accent:#32795e; --node-tint:#e8f5ed; --node-ink:#1c553f; }
+[data-node-tone="blue"]   { --node-accent:#3976a8; --node-tint:#e9f3ff; --node-ink:#234d75; }
+[data-node-tone="violet"] { --node-accent:#785cac; --node-tint:#f0ebfa; --node-ink:#503b76; }
+[data-node-tone="amber"]  { --node-accent:#a66a26; --node-tint:#fff2dc; --node-ink:#764812; }
+[data-node-tone="rose"]   { --node-accent:#ad5366; --node-tint:#fdeaf0; --node-ink:#78374a; }
+[data-node-tone="slate"]  { --node-accent:#577086; --node-tint:#eaf0f5; --node-ink:#394f62; }
+
+.study-map-edges path[data-node-tone] { stroke:var(--node-accent); opacity:.75; }
+.study-node-title { display:flex; align-items:flex-start; gap:6px; min-width:0; }
+.study-node-star { flex:none; margin-top:2px; fill:currentColor; }
+.study-node[data-branch] strong { font-size:14px; font-weight:760; }
+.study-node[data-branch]:not([data-node-emphasis]) { background:#ecf5ef; }
+.study-node[data-node-tone] {
+  border-color:color-mix(in srgb,var(--node-accent) 35%,white);
+  border-left-color:var(--node-accent); color:var(--node-ink);
+}
+.study-node[data-node-emphasis="filled"] {
+  background:var(--node-tint,#e6f2eb); color:var(--node-ink,#20513f);
+}
+.study-node[data-node-emphasis="key"] {
+  background:var(--node-tint,#fff2dc); color:var(--node-ink,#714716);
+  border:2px solid var(--node-accent,#a66a26); border-left-width:5px;
+  box-shadow:0 4px 14px #33473a25;
+}
+.study-node[data-node-emphasis="key"] strong { font-size:14px; font-weight:780; }
+.study-node[data-node-tone] small, .study-node[data-node-tone] .study-node-source b { color:var(--node-ink); }
+.study-node.study-root[data-node-tone] { background:var(--node-ink); color:#fff; }
+.study-node.study-root[data-node-tone] small { color:var(--node-tint); }
+.study-node.study-root:is([data-node-emphasis="filled"],[data-node-emphasis="key"]) { background:var(--node-tint,#fff2dc); color:var(--node-ink,#714716); }
+.study-node.study-root:is([data-node-emphasis="filled"],[data-node-emphasis="key"]) small { color:inherit; }
+.study-node[data-node-shape="square"] { border-radius:3px; }
+.study-node[data-node-shape="pill"] { border-radius:42px; padding-inline:24px; }
+.study-node-palette {
+  position:absolute; z-index:2; right:-12px; top:5px; width:25px; height:25px; padding:0;
+  display:grid; place-items:center; border-radius:50%; border:1px solid #a8c0b3; background:#fff; color:#386353;
+}
+.study-node-palette:is(:hover,:focus-visible,[aria-expanded="true"]) { background:#e0f1e7; border-color:#427961; color:#184c39; }
+
+.study-appearance {
+  position:fixed; inset:auto; margin:0; width:min(284px,calc(100vw - 16px)); max-height:calc(100dvh - 16px);
+  overflow:auto; padding:14px; color:#233e33; background:#fff; border:1px solid #cfdcd3; border-radius:12px;
+  box-shadow:0 12px 32px #193e302b;
+}
+.study-appearance header,.study-appearance footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.study-appearance header div { min-width:0; display:grid; gap:2px; }
+.study-appearance header small { color:#526b5e; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.study-appearance header button { padding:5px; }
+.study-appearance fieldset { border:0; padding:0; margin:12px 0; min-width:0; }
+.study-appearance legend { font-size:12px; font-weight:650; padding:0 0 5px; }
+.study-appearance-colors,.study-appearance-options { display:flex; gap:5px; flex-wrap:wrap; }
+.study-appearance-colors button,.study-appearance-options button,.study-appearance footer button { font-size:12px; padding:5px 8px; }
+.study-appearance-colors button.study-swatch {
+  display:grid; place-items:center; padding:0; width:25px; height:25px; border-radius:50%;
+  background:var(--node-tint); color:var(--node-ink); border:1px solid var(--node-accent);
+}
+.study-appearance-options button { flex:1; display:flex; align-items:center; gap:4px; justify-content:center; }
+.study-appearance button[aria-pressed="true"] { outline:2px solid #28694f; outline-offset:1px; }
+.study-appearance footer { padding-top:10px; border-top:1px solid #e2eae3; }

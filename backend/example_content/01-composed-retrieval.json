@@ -1,68 +1,1115 @@
 {
-  "id": "composed-retrieval",
-  "name": "组合图像检索：从查询构造到局部证据核验",
-  "description": "把 SEARLE、ConText-CIR、FineCIR、OSrCIR 和 MA-CIR 放进一张图，沿着查询、对齐、推理和评估四条线读。",
+  "id": "cir-research",
+  "name": "组合图像检索｜候选图中的空间关系怎么核验？",
+  "description": "从动机图出发，横向比较检索流水线、按基准查表，再把自己的实验设计连回论文证据。",
   "papers": [
     {
-      "id": "searle", "label": "SEARLE", "year": 2023, "venue": "ICCV",
+      "id": "searle",
+      "label": "SEARLE",
+      "year": 2023,
+      "venue": "ICCV",
       "title": "Zero-Shot Composed Image Retrieval with Textual Inversion",
-      "authors": ["Alberto Baldrati", "Lorenzo Agnolucci", "Marco Bertini", "Alberto Del Bimbo"],
+      "authors": [
+        "Alberto Baldrati",
+        "Lorenzo Agnolucci",
+        "Marco Bertini",
+        "Alberto Del Bimbo"
+      ],
       "summary": "将参考图映射为 CLIP 文本空间里的伪词，与相对描述合成查询，并公布支持多正例的 CIRCO。",
       "url": "https://arxiv.org/abs/2303.15247",
       "pdf_url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Baldrati_Zero-Shot_Composed_Image_Retrieval_with_Textual_Inversion_ICCV_2023_paper.pdf",
       "sha256": "890147174afa6b6b49a4bb642172bd47f09c483b105961a7ea59310f423d6d80"
     },
     {
-      "id": "context", "label": "ConText-CIR", "year": 2025, "venue": "CVPR",
+      "id": "context",
+      "label": "ConText-CIR",
+      "year": 2025,
+      "venue": "CVPR",
       "title": "ConText-CIR: Learning from Concepts in Text for Composed Image Retrieval",
-      "authors": ["Eric Xing", "Pranavi Kolouju", "Robert Pless", "Abby Stylianou", "Nathan Jacobs"],
+      "authors": [
+        "Eric Xing",
+        "Pranavi Kolouju",
+        "Robert Pless",
+        "Abby Stylianou",
+        "Nathan Jacobs"
+      ],
       "summary": "利用文本概念一致性损失，训练模型把修改文本中的名词短语对齐到相关图像区域。",
       "url": "https://arxiv.org/abs/2505.20764",
       "pdf_url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Xing_ConText-CIR_Learning_from_Concepts_in_Text_for_Composed_Image_Retrieval_CVPR_2025_paper.pdf",
       "sha256": "2ab421dcdbe55bc2ba7e9a1bba39387efd2508c3e2dceaa27b21a23474ef3639"
     },
     {
-      "id": "finecir", "label": "FineCIR", "year": 2025, "venue": "arXiv v1",
+      "id": "finecir",
+      "label": "FineCIR",
+      "year": 2025,
+      "venue": "arXiv v1",
       "title": "FineCIR: Explicit Parsing of Fine-Grained Modification Semantics for Composed Image Retrieval",
-      "authors": ["Zixu Li", "Zhiheng Fu", "Yupeng Hu", "Zhiwei Chen", "Haokun Wen", "Liqiang Nie"],
+      "authors": [
+        "Zixu Li",
+        "Zhiheng Fu",
+        "Yupeng Hu",
+        "Zhiwei Chen",
+        "Haokun Wen",
+        "Liqiang Nie"
+      ],
       "summary": "构建更细粒度的 CIR 标注，并用显式解析和实体引导组合学习对齐修改语义与图像实体。",
       "url": "https://arxiv.org/abs/2503.21309v1",
       "pdf_url": "https://arxiv.org/pdf/2503.21309v1",
       "sha256": "0a655cc782f45a640085e8801268797320adcec88e4b5c4cfbdd07dd9fb51b99"
     },
     {
-      "id": "osrcir", "label": "OSrCIR", "year": 2025, "venue": "CVPR",
+      "id": "osrcir",
+      "label": "OSrCIR",
+      "year": 2025,
+      "venue": "CVPR",
       "title": "Reason-before-Retrieve: One-Stage Reflective Chain-of-Thoughts for Training-Free Zero-Shot Composed Image Retrieval",
-      "authors": ["Yuanmin Tang", "Xiaoting Qin", "Jue Zhang", "Jing Yu", "Gaopeng Gou", "Gang Xiong", "Qingwei Ling", "Saravan Rajmohan", "Dongmei Zhang", "Qi Wu"],
+      "authors": [
+        "Yuanmin Tang",
+        "Xiaoting Qin",
+        "Jue Zhang",
+        "Jing Yu",
+        "Gaopeng Gou",
+        "Gang Xiong",
+        "Qingwei Ling",
+        "Saravan Rajmohan",
+        "Dongmei Zhang",
+        "Qi Wu"
+      ],
       "summary": "将参考图和修改文本同时交给多模态模型，推理并生成目标图描述，再据此检索。",
       "url": "https://arxiv.org/abs/2412.11077",
       "pdf_url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Tang_Reason-before-Retrieve_One-Stage_Reflective_Chain-of-Thoughts_for_Training-Free_Zero-Shot_Composed_Image_Retrieval_CVPR_2025_paper.pdf",
       "sha256": "974f465760ed13eddd27e7c984b270ceb218ccdf743d8bf27410ee5d9c0eb6cf"
     },
     {
-      "id": "macir", "label": "MA-CIR", "year": 2025, "venue": "ICCV",
+      "id": "macir",
+      "label": "MA-CIR",
+      "year": 2025,
+      "venue": "ICCV",
       "title": "MA-CIR: A Multimodal Arithmetic Benchmark for Composed Image Retrieval",
-      "authors": ["Jaeseok Byun", "Young Kyun Jang", "Seokhyeon Jeong", "Donghyun Kim", "Taesup Moon"],
+      "authors": [
+        "Jaeseok Byun",
+        "Young Kyun Jang",
+        "Seokhyeon Jeong",
+        "Donghyun Kim",
+        "Taesup Moon"
+      ],
       "summary": "构造含增添、替换、否定和难负例的评测，检查模型是否真正听懂修改及空间关系。",
       "url": "https://openaccess.thecvf.com/content/ICCV2025/html/Byun_MA-CIR_A_Multimodal_Arithmetic_Benchmark_for_Composed_Image_Retrieval_ICCV_2025_paper.html",
       "pdf_url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Byun_MA-CIR_A_Multimodal_Arithmetic_Benchmark_for_Composed_Image_Retrieval_ICCV_2025_paper.pdf",
       "sha256": "fc266a547b45cb810b88eed7eb99a168c6e3720f94ef5704215722210b433749"
+    },
+    {
+      "id": "vcrd",
+      "label": "VCRD",
+      "title": "Visual-Centric Region Decoupling for Zero-Shot Composed Image Retrieval",
+      "authors": [
+        "Peng Hu",
+        "Songhe Feng",
+        "Hongzhe Liu"
+      ],
+      "year": 2026,
+      "venue": "ACM MM",
+      "url": "https://doi.org/10.1145/3767308.3835711",
+      "pdf_url": "https://dl.acm.org/doi/pdf/10.1145/3767308.3835711",
+      "summary": "按编辑意图拆分参考图 patch，在候选图上融合保留、编辑与全局三个分数。",
+      "sha256": "83b819c8dce2dce14bb7fb1ca121de68507f3b4c0e8cea9e6fbbfb30c70cec64",
+      "download_limit_bytes": 67108864
+    },
+    {
+      "id": "cover",
+      "label": "CoVer-CIR",
+      "title": "CoVer-CIR: Constraint-Aware Retrieval Calibration and Self-Verification for Zero-Shot Composed Image Retrieval",
+      "authors": [
+        "Jingjing Zhang",
+        "Lei Zhang",
+        "Jiawei Huang",
+        "Bo Hu",
+        "Zhendong Mao"
+      ],
+      "year": 2026,
+      "venue": "CIKM",
+      "url": "https://doi.org/10.1145/3799682.3840911",
+      "pdf_url": "https://dl.acm.org/doi/pdf/10.1145/3799682.3840911",
+      "summary": "用负约束校准初排，再比较候选与目标状态、易混状态的相似度差。",
+      "sha256": "e80916b41dba1a98ea2e66775fd4243f502d957e65f5ca89022eeb5751332238"
+    },
+    {
+      "id": "reclip",
+      "label": "ReCLIP",
+      "title": "ReCLIP: A Strong Zero-Shot Baseline for Referring Expression Comprehension",
+      "authors": [
+        "Sanjay Subramanian",
+        "Will Merrill",
+        "Trevor Darrell",
+        "Matt Gardner",
+        "Sameer Singh",
+        "Anna Rohrbach"
+      ],
+      "year": 2022,
+      "venue": "ACL",
+      "url": "https://aclanthology.org/2022.acl-long.357/",
+      "pdf_url": "https://aclanthology.org/2022.acl-long.357.pdf",
+      "summary": "用候选框的几何关系帮助解析指代表达。",
+      "sha256": "fd789973df82bd7d6ecd26a37ddb43b10990797dd1bf4ecf3e719682789a6f8d"
+    },
+    {
+      "id": "rec",
+      "label": "Structural Similarity REC",
+      "title": "Zero-shot Referring Expression Comprehension via Structural Similarity Between Images and Captions",
+      "authors": [
+        "Zeyu Han",
+        "Fangrui Zhu",
+        "Qianru Lao",
+        "Huaizu Jiang"
+      ],
+      "year": 2024,
+      "venue": "CVPR · arXiv 版",
+      "url": "https://arxiv.org/abs/2311.17048",
+      "pdf_url": "https://arxiv.org/pdf/2311.17048",
+      "summary": "通过图文三元组的结构相似度定位被指代的实例。",
+      "sha256": "cc962587ff80c7a291275f4b7d5d223e6a7c8a97578a68be88244f1658916b99"
+    },
+    {
+      "id": "edir",
+      "label": "EDIR",
+      "title": "Rethinking Composed Image Retrieval Evaluation: A Fine-Grained Benchmark from Image Editing",
+      "authors": [
+        "Tingyu Song",
+        "Yanzhao Zhang",
+        "Mingxin Li",
+        "Zhuoning Guo",
+        "Dingkun Long",
+        "Pengjun Xie",
+        "Siyue Zhang",
+        "Yilun Zhao",
+        "Shu Wu"
+      ],
+      "year": 2026,
+      "venue": "ACL",
+      "url": "https://aclanthology.org/2026.acl-long.2144/",
+      "pdf_url": "https://aclanthology.org/2026.acl-long.2144.pdf",
+      "summary": "利用图像编辑构造细粒度查询与视觉近似的干扰图。",
+      "sha256": "6d2194017e50f8b382d07ed63e62cd8245b09001d83974dcb68e81f5481b63eb"
     }
   ],
   "cards": [
-    {"id":"queries","title":"从输入到检索查询","body":"**输入**是参考图与修改文本，**输出**是在图库中排好序的候选。想象参考图中狗站在草地上，修改是「加一个红球」。要检查检索结果是否同时保留主体、满足新增条件。先对照下面两张方法图，问它们各自给检索器什么表示。"},
-    {"id":"searle-map","parent":"queries","title":"SEARLE｜用伪词携带参考图","body":"顺着图 1 下半部分读：参考图经文本反演得到伪词，将它与相对描述拼接，再由 CLIP 文本编码器构成检索查询。图上半部分是用未标注图像学习反演网络；零样本检索和完全免训练是两个不同的实验设置。","anchor":{"paper":"searle","page":1,"box":[0.502,0.302,0.416,0.266]},"links":["os-map"]},
-    {"id":"searle-token","parent":"queries","title":"伪词的位置是 CLIP 输入空间","body":"伪词是一条供文本编码器使用的连续向量，可以和普通词一起编码。验证它时，可以固定图库与 CLIP，再替换查询构造方式，观察主体保留和修改遵从各自如何变化。","anchor":{"paper":"searle","page":3,"find":"associated with an actual word"}},
-    {"id":"os-map","parent":"queries","title":"OSrCIR｜先看图推理，再检索","body":"图 2 展示参考图和修改文本如何一起进入多模态模型。生成的是**目标图描述**，之后才做图文匹配。对照 SEARLE：这里最值得观察的是推理是否遗漏该保留的主体细节。","anchor":{"paper":"osrcir","page":3,"box":[0.099,0.086,0.775,0.193]}},
-    {"id":"grounding","title":"把修改落到正确的实体","body":"对「把桌子左边的杯子换成蓝色」这样的输入，先定位被修改的杯子，再核对颜色和位置。下面两篇把这个问题分别落到训练损失和显式解析上。"},
-    {"id":"context-map","parent":"grounding","title":"ConText-CIR｜比较概念的注意力","body":"图 2 中，同一个名词短语分别以完整句子的上下文和单独概念的形式参与跨注意力。训练时让两路关注区域更一致，减少其他概念对定位的干扰。注意力图可以辅助诊断，是否找对实例还需要独立的定位证据。","anchor":{"paper":"context","page":3,"box":[0.086,0.080,0.829,0.227]},"links":["fine-map"]},
-    {"id":"context-loss","parent":"grounding","title":"训练损失对齐哪两张图？","body":"原文这里在定义完整句子里的概念注意力。阅读上下文时，把它与单独编码这个概念得到的注意力图配对，再看一致性约束如何跨多个名词短语汇总。","anchor":{"paper":"context","page":4,"find":"consider the in-context cross-attention"}},
-    {"id":"fine-map","parent":"grounding","title":"FineCIR｜先显式解析，再组合","body":"图 3 左边先解析细粒度修改、构造实体与属性关系，右边再用实体引导的组合学习把这些信息与参考图对齐。阅读时把「解析出了哪个实体」和「这个实体在图上的哪个区域」分开检查。","anchor":{"paper":"finecir","page":5,"box":[0.144,0.080,0.696,0.228]}},
-    {"id":"evaluation","title":"评估是否真的做对修改","body":"查榜时先核对数据集的正例规则，再看模型能否将符合指令的候选排在难负例前面。同样的总体指标可能掩盖不同的错误类型。"},
-    {"id":"circo","parent":"evaluation","title":"CIRCO｜每个查询可以有多个正例","body":"开放域任务里常有多张图满足同一个查询。CIRCO 允许多个标注正例，阅读方法表格要按原文口径看 mAP@K。不要把 CIRR 的 R@K 与 CIRCO 的 mAP@K 当成同一数值直接比较。","anchor":{"paper":"searle","page":1,"find":"multiple ground truths","color":"amber"}},
-    {"id":"fine-data","parent":"evaluation","title":"FineCIR｜从粗粒度指令补到细粒度","body":"图 2 展示怎么细化原有检索三元组的修改描述，包括提取视觉差异、生成更细的指令和核查输出。这一支适合检查「标注变得更细」是否真的减少了目标歧义。","anchor":{"paper":"finecir","page":3,"box":[0.121,0.076,0.747,0.331],"color":"lavender"}},
-    {"id":"ma-map","parent":"evaluation","title":"MA-CIR｜用难负例测试增添、替换和否定","body":"看图 1 的候选对照：难负例可以保留大体场景和许多物体，但违反某个修改条件。用它检查模型到底理解了否定、替换或空间关系，还是只在匹配显眼的物体。","anchor":{"paper":"macir","page":1,"box":[0.507,0.285,0.410,0.203],"color":"lavender"},"links":["fine-data"]},
-    {"id":"ma-negative","parent":"evaluation","title":"为什么要控制难负例？","body":"当候选视觉上很像、区别只在指令指定的维度时，排名才更能说明模型是否识别了修改条件。建议另报按修改类型切分的成绩，例如替换、否定及空间关系。","anchor":{"paper":"macir","page":1,"find":"insufficient hard negatives","color":"amber"}},
-    {"id":"experiment","title":"把论文对照变成一个实验","body":"**建议实验，未运行。** 固定同一图库、基础检索器和候选 K，把初排与局部证据重排进行对照。按属性、实例、空间关系拆分查询。候选覆盖率回答「正确图有没有进前 K」，重排结果回答「进了前 K 能否排到前面」。在多正例设置中单独记录正例覆盖与 mAP@K。","links":["context-map","ma-map"]}
+    {
+      "id": "why",
+      "title": "痛点与演进脉络 · Why",
+      "body": "一分钟讲法：先问模型能否区分左右互换，再看参考图如何进入查询。VCRD 保留视觉区域，CoVer-CIR 显式列出易混状态。两者分别回答“保留了什么”和“怎样排除近似错误”。",
+      "style": {
+        "color": "jade",
+        "emphasis": "filled"
+      }
+    },
+    {
+      "id": "how",
+      "title": "方法积木横向拆解 · How",
+      "body": "沿查询解析、参考图保真、候选匹配、训练与开销四步比较。每个分支里的方法共享一个问题，可以直接打开原图或公式核对。",
+      "style": {
+        "color": "blue",
+        "emphasis": "filled"
+      }
+    },
+    {
+      "id": "eval",
+      "title": "实验基准与评测标准 · Eval",
+      "body": "查表先对齐评测集、切分、正例规则、视觉底座和重排范围。mAP、全库 Recall、子集 Recall 与二选一准确率分别记录。",
+      "style": {
+        "color": "violet",
+        "emphasis": "filled"
+      }
+    },
+    {
+      "id": "gaps",
+      "title": "局限与反证 · Gaps",
+      "body": "每张卡写清论文实际测了什么、可以支持哪句话，以及结论在哪个条件下成立。",
+      "style": {
+        "color": "rose",
+        "emphasis": "filled"
+      }
+    },
+    {
+      "id": "mine",
+      "title": "我的 Idea 与实验设计 · Mine",
+      "body": "研究问题：当两张候选图都含有指定实体时，显式核对它们之间的位置，能否把满足修改的图排在前面？以下为可编辑的研究计划。",
+      "style": {
+        "color": "amber",
+        "emphasis": "filled"
+      }
+    },
+    {
+      "id": "clip",
+      "title": "起点｜词都对，左右也对吗？",
+      "body": "ReCLIP 表 1 将对象与空间关系分开测试。两个对象都认得，仍可能选错它们的相对位置。这个诊断来自 CLEVR。",
+      "parent": "why",
+      "anchor": {
+        "paper": "reclip",
+        "page": 4,
+        "box": [
+          0.5,
+          0.082,
+          0.39,
+          0.165
+        ]
+      }
+    },
+    {
+      "id": "searle-map",
+      "parent": "why",
+      "title": "SEARLE｜用伪词携带参考图",
+      "body": "顺着图 1 下半部分读：参考图经文本反演得到伪词，将它与相对描述拼接，再由 CLIP 文本编码器构成检索查询。图上半部分是用未标注图像学习反演网络；零样本检索和完全免训练是两个不同的实验设置。",
+      "anchor": {
+        "paper": "searle",
+        "page": 1,
+        "box": [
+          0.502,
+          0.302,
+          0.416,
+          0.266
+        ]
+      }
+    },
+    {
+      "id": "why-v",
+      "title": "视觉路线｜锁住应保留的区域",
+      "body": "VCRD 图 1 对比伪词、描述与区域解耦。作者提出单一语言表示可能遗漏局部信息；是否遗漏要回到具体查询检查。",
+      "parent": "why",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 1,
+        "box": [
+          0.5,
+          0.22,
+          0.42,
+          0.36
+        ]
+      }
+    },
+    {
+      "id": "why-c",
+      "title": "约束路线｜候选相似却违背编辑",
+      "body": "图 1 把目标描述、负约束和成对核验放到同一条查询上。看一张错误候选究竟违反了哪条指令。",
+      "parent": "why",
+      "anchor": {
+        "paper": "cover",
+        "page": 2,
+        "box": [
+          0.08,
+          0.105,
+          0.41,
+          0.34
+        ]
+      }
+    },
+    {
+      "id": "parse",
+      "title": "① 查询解析怎么拆？",
+      "body": "并排看输出：连续伪词、实体属性、目标描述、结构化编辑意图、正负约束。",
+      "parent": "how"
+    },
+    {
+      "id": "searle-token",
+      "parent": "parse",
+      "title": "伪词的位置是 CLIP 输入空间",
+      "body": "伪词是一条供文本编码器使用的连续向量，可以和普通词一起编码。验证它时，可以固定图库与 CLIP，再替换查询构造方式，观察主体保留和修改遵从各自如何变化。",
+      "anchor": {
+        "paper": "searle",
+        "page": 3,
+        "find": "associated with an actual word"
+      }
+    },
+    {
+      "id": "fine-map",
+      "parent": "parse",
+      "title": "FineCIR｜先显式解析，再组合",
+      "body": "图 3 左边先解析细粒度修改、构造实体与属性关系，右边再用实体引导的组合学习把这些信息与参考图对齐。阅读时把「解析出了哪个实体」和「这个实体在图上的哪个区域」分开检查。",
+      "anchor": {
+        "paper": "finecir",
+        "page": 5,
+        "box": [
+          0.144,
+          0.08,
+          0.696,
+          0.228
+        ]
+      }
+    },
+    {
+      "id": "os-map",
+      "parent": "parse",
+      "title": "OSrCIR｜先看图推理，再检索",
+      "body": "图 2 展示参考图和修改文本如何一起进入多模态模型。生成的是**目标图描述**，之后才做图文匹配。对照 SEARLE：这里最值得观察的是推理是否遗漏该保留的主体细节。",
+      "anchor": {
+        "paper": "osrcir",
+        "page": 3,
+        "box": [
+          0.099,
+          0.086,
+          0.775,
+          0.193
+        ]
+      }
+    },
+    {
+      "id": "tuple",
+      "title": "VCRD｜结构化编辑四元组",
+      "body": "操作类型决定改主体还是背景；主体、替换描述与目标描述分别服务于定位、局部优化和全局查询。",
+      "parent": "parse",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 3,
+        "box": [
+          0.51,
+          0.1,
+          0.41,
+          0.11
+        ]
+      }
+    },
+    {
+      "id": "signals",
+      "title": "CoVer-CIR｜目标、负约束、对比对",
+      "body": "图 2 展示分解输出。负约束参与初排，期望状态与易混状态组成对，用于随后逐候选验证。",
+      "parent": "parse",
+      "anchor": {
+        "paper": "cover",
+        "page": 3,
+        "box": [
+          0.08,
+          0.104,
+          0.41,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": "pres",
+      "title": "② 参考图特征怎么保真？",
+      "body": "比较三个粒度：整图嵌入可保存哪些信息，哪些 patch 能改，哪些文本约束需要锚定到参考图。",
+      "parent": "how"
+    },
+    {
+      "id": "global",
+      "title": "整图表示｜SEARLE 伪词",
+      "body": "参考图经反演得到一个伪词，与修改文本拼接。检查外观相近的两个实例是否被同一表示混合。",
+      "parent": "pres",
+      "links": [
+        "searle-map"
+      ]
+    },
+    {
+      "id": "context-map",
+      "parent": "pres",
+      "title": "ConText-CIR｜比较概念的注意力",
+      "body": "图 2 中，同一个名词短语分别以完整句子的上下文和单独概念的形式参与跨注意力。训练时让两路关注区域更一致，减少其他概念对定位的干扰。注意力图可以辅助诊断，是否找对实例还需要独立的定位证据。",
+      "anchor": {
+        "paper": "context",
+        "page": 3,
+        "box": [
+          0.086,
+          0.08,
+          0.829,
+          0.227
+        ]
+      }
+    },
+    {
+      "id": "patch",
+      "title": "VCRD｜只优化可编辑 patch",
+      "body": "图 2 中，参考图被分为可编辑和保留两组视觉 token。后者直接进入检索，前者在测试时优化。",
+      "parent": "pres",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 4,
+        "box": [
+          0.08,
+          0.105,
+          0.84,
+          0.35
+        ]
+      }
+    },
+    {
+      "id": "slerp",
+      "title": "CoVer-CIR｜用 SLERP 锚定参考图",
+      "body": "在 CLIP 单位球面上插值，让分解后的正、负文本约束保留参考图信息。表 4 的第 5、6 行分别检验去掉参考图条件与改用线性融合。",
+      "parent": "pres",
+      "anchor": {
+        "paper": "cover",
+        "page": 8,
+        "box": [
+          0.085,
+          0.245,
+          0.4,
+          0.26
+        ]
+      }
+    },
+    {
+      "id": "match",
+      "title": "③ 候选侧怎么匹配或重排？",
+      "body": "读每个分数的输入与输出：全图向量、无位置约束的 patch、成对文本分差、框间几何、关系三元组。后两种来自指代表达定位，可用作 CIR 的迁移基线。",
+      "parent": "how",
+      "style": {
+        "color": "blue",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "cos",
+      "title": "全局余弦｜图与目标描述",
+      "body": "OSrCIR 先构造目标描述，再与图库嵌入比较。一个相似度可给整图排名，却无法直接读出哪两个实例满足关系。",
+      "parent": "match",
+      "links": [
+        "os-map"
+      ]
+    },
+    {
+      "id": "maxsim",
+      "title": "VCRD｜编辑区域对候选做 MaxSim",
+      "body": "每个编辑 token 在候选图中找相似 token，再汇总。核对两个匹配是否满足相对位置，需要额外的关系判定。",
+      "parent": "match",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 5,
+        "box": [
+          0.51,
+          0.105,
+          0.41,
+          0.105
+        ]
+      }
+    },
+    {
+      "id": "margin",
+      "title": "CoVer-CIR｜期望状态减去易混状态",
+      "body": "固定 Top-50 后，对每张候选比较它与期望短语、易混短语的 CLIP 相似度。分差提供局部条件的语义证据。",
+      "parent": "match",
+      "anchor": {
+        "paper": "cover",
+        "page": 4,
+        "box": [
+          0.08,
+          0.105,
+          0.84,
+          0.37
+        ]
+      }
+    },
+    {
+      "id": "geo",
+      "title": "ReCLIP｜比较候选框的二维几何",
+      "body": "例如 left of 可由两个框中心的横坐标判断。原任务输出一幅图内的指代框；迁移到检索时还需定义跨候选的可比分数。",
+      "parent": "match",
+      "anchor": {
+        "paper": "reclip",
+        "page": 5,
+        "box": [
+          0.105,
+          0.48,
+          0.4,
+          0.39
+        ]
+      }
+    },
+    {
+      "id": "triple",
+      "title": "Structural Similarity REC｜匹配交互三元组",
+      "body": "把主语、谓语、宾语显式对齐，再把三元组分数分配到实例。可用来对照单独打分实体与联合打分关系。",
+      "parent": "match",
+      "anchor": {
+        "paper": "rec",
+        "page": 3,
+        "box": [
+          0.492,
+          0.08,
+          0.41,
+          0.24
+        ]
+      }
+    },
+    {
+      "id": "cost",
+      "title": "④ 训练、推理与开销",
+      "body": "区分离线训练、测试时视觉优化、每查询 MLLM 调用与逐候选推理。冻结编码器也可能有明显在线成本。",
+      "parent": "how",
+      "links": [
+        "patch",
+        "searle-map"
+      ]
+    },
+    {
+      "id": "timing",
+      "title": "CoVer-CIR 表 8｜一次查询的三段成本",
+      "body": "意图分解 0.56 秒、校准检索 30 毫秒、成对验证 13 毫秒。13 毫秒只覆盖最后一段。",
+      "parent": "cost",
+      "anchor": {
+        "paper": "cover",
+        "page": 10,
+        "box": [
+          0.085,
+          0.102,
+          0.4,
+          0.11
+        ]
+      }
+    },
+    {
+      "id": "transfer",
+      "title": "微调的代价｜核对通用能力",
+      "body": "比较零样本分类与 COCO 图像检索 R@5 的变化，再决定是否先做冻结底座的基线。",
+      "parent": "cost",
+      "links": [
+        "rec-gap"
+      ]
+    },
+    {
+      "id": "circo",
+      "title": "CIRCO｜多正例，按 mAP@K 对标",
+      "body": "表 1 左半按 mAP@5/10/25/50 排列。先选 ViT-L/14 或 G/14 的同一分组，再横向比较。",
+      "parent": "eval",
+      "anchor": {
+        "paper": "cover",
+        "page": 6,
+        "box": [
+          0.08,
+          0.103,
+          0.84,
+          0.3
+        ]
+      },
+      "links": [
+        "ablate",
+        "ranks"
+      ]
+    },
+    {
+      "id": "cirr",
+      "title": "CIRR｜全库与子集 Recall 分开",
+      "body": "表 1 右半的 R@K 使用全库，子集指标只在小组内选目标。抄表时同时记录测试切分与视觉底座。",
+      "parent": "eval",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 6,
+        "box": [
+          0.08,
+          0.105,
+          0.84,
+          0.42
+        ]
+      }
+    },
+    {
+      "id": "fashion",
+      "title": "FashionIQ｜三类服装与平均召回",
+      "body": "表 2 在验证集分别列 Dress、Shirt、Toptee 的 R@10 和 R@50，再求类别平均。跨论文先匹配底座和类别。",
+      "parent": "eval",
+      "anchor": {
+        "paper": "cover",
+        "page": 7,
+        "box": [
+          0.085,
+          0.102,
+          0.83,
+          0.325
+        ]
+      }
+    },
+    {
+      "id": "ma",
+      "title": "MA-CIR｜按操作与属性交叉切片",
+      "body": "图 1 从增添、替换和否定构造难负例。查表 2 时同时读方法行、属性列和操作子列。",
+      "parent": "eval",
+      "links": [
+        "ma-map",
+        "ma-gap"
+      ]
+    },
+    {
+      "id": "ma-map",
+      "parent": "ma",
+      "title": "MA-CIR｜用难负例测试增添、替换和否定",
+      "body": "看图 1 的候选对照：难负例可以保留大体场景和许多物体，但违反某个修改条件。用它检查模型到底理解了否定、替换或空间关系，还是只在匹配显眼的物体。",
+      "anchor": {
+        "paper": "macir",
+        "page": 1,
+        "box": [
+          0.507,
+          0.285,
+          0.41,
+          0.203
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "gene",
+      "title": "GeneCIS｜聚焦或更改属性与对象",
+      "body": "OSrCIR 表 2 按四项条件检索任务给出召回率。先比较同一底座同一子任务，最后读平均值。",
+      "parent": "eval",
+      "anchor": {
+        "paper": "osrcir",
+        "page": 6,
+        "box": [
+          0.09,
+          0.075,
+          0.82,
+          0.269
+        ]
+      }
+    },
+    {
+      "id": "edir",
+      "title": "EDIR｜编辑生成的难负例",
+      "body": "图 2 说明正例与相似干扰图如何合成。把编辑来源、查询类别、负例构造写入评测记录，与自然图库分别汇报。",
+      "parent": "eval",
+      "anchor": {
+        "paper": "edir",
+        "page": 4,
+        "box": [
+          0.11,
+          0.07,
+          0.78,
+          0.34
+        ]
+      }
+    },
+    {
+      "id": "fair",
+      "title": "复核条件｜同底座、同候选池、同计时边界",
+      "body": "对比表格时记录 CLIP 型号、是否额外调用 MLLM、验证还是测试、K 以及计时是否包含生成。固定 Top-50 的重排不会改变该集合的覆盖率。",
+      "parent": "eval",
+      "links": [
+        "circo",
+        "ranks",
+        "timing",
+        "ablate",
+        "decomp",
+        "latency"
+      ]
+    },
+    {
+      "id": "ma-gap",
+      "title": "MA-CIR 表 2｜左右替换接近猜测",
+      "body": "Left/Right 的 Replacement 子列：SEARLE 为 50.0%，Ours 为 50.3%。这是该子任务的二选一准确率。",
+      "parent": "gaps",
+      "anchor": {
+        "paper": "macir",
+        "page": 7,
+        "box": [
+          0.09,
+          0.084,
+          0.83,
+          0.325
+        ]
+      },
+      "style": {
+        "color": "rose",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "v-gap",
+      "title": "VCRD §3.5.2｜候选无需空间对应",
+      "body": "作者明确把无空间对应限定在 editable-region similarity。这个依据足以复述该分数的设计；推及所有 CIR 方法还需要逐篇核对。",
+      "parent": "gaps",
+      "links": [
+        "maxsim"
+      ],
+      "anchor": {
+        "paper": "vcrd",
+        "page": 5,
+        "find": "without requiring any spatial correspondence",
+        "color": "amber"
+      },
+      "style": {
+        "color": "rose",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "ablate",
+      "title": "VCRD 表 3｜去掉解耦下降 14.45 点",
+      "body": "CIRCO 测试，ViT-L/14，mAP@5 从 26.41 降至 11.96。该消融检验参考图区域解耦，候选图几何约束的收益仍需另测。",
+      "parent": "gaps",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 7,
+        "box": [
+          0.51,
+          0.49,
+          0.41,
+          0.16
+        ]
+      },
+      "style": {
+        "color": "rose",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "rec-gap",
+      "title": "Structural Similarity REC §4.5｜迁移代价",
+      "body": "该微调设置中，零样本分类准确率 0.63→0.50，COCO 图像检索 R@5 为 0.57→0.54。两项跌幅不同。",
+      "parent": "gaps",
+      "anchor": {
+        "paper": "rec",
+        "page": 8,
+        "box": [
+          0.49,
+          0.56,
+          0.42,
+          0.15
+        ]
+      }
+    },
+    {
+      "id": "ranks",
+      "title": "CoVer-CIR 表 3｜同一 Top-50 的精度",
+      "body": "ViT-L/14，CIRCO mAP@5：逐图 Qwen3-VL-8B 验证为 30.55，成对 margin 为 29.94。两者只重排同一批候选。",
+      "parent": "gaps",
+      "anchor": {
+        "paper": "cover",
+        "page": 8,
+        "box": [
+          0.085,
+          0.104,
+          0.83,
+          0.115
+        ]
+      },
+      "links": [
+        "latency",
+        "timing"
+      ],
+      "style": {
+        "color": "rose",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "decomp",
+      "title": "CoVer-CIR 表 5｜更换分解模型",
+      "body": "本表改变生成约束的 MLLM。Qwen3-VL-8B 此处是查询分解器；在表 3 则逐张验证候选。",
+      "parent": "gaps",
+      "anchor": {
+        "paper": "cover",
+        "page": 8,
+        "box": [
+          0.51,
+          0.242,
+          0.41,
+          0.125
+        ]
+      },
+      "links": [
+        "ranks"
+      ]
+    },
+    {
+      "id": "latency",
+      "title": "CoVer-CIR｜约 2 秒与 13 毫秒",
+      "body": "第 9 页比较同一 Top-50 的逐图 VQA 与成对 CLIP 验证。数字是每查询重排耗时，完整流水线还包含查询分解和初排。",
+      "parent": "gaps",
+      "anchor": {
+        "paper": "cover",
+        "page": 9,
+        "box": [
+          0.085,
+          0.744,
+          0.407,
+          0.163
+        ]
+      },
+      "links": [
+        "timing"
+      ]
+    },
+    {
+      "id": "question",
+      "title": "核心问题｜实例对的位置能否纠正排名？",
+      "body": "示例查询：把桌子左边的杯子换成蓝色。先定位杯子和桌子，再检查颜色、左右关系。记录是实体找错、关系算错，还是正确候选没有入池。",
+      "parent": "mine",
+      "links": [
+        "why-v",
+        "maxsim",
+        "geo",
+        "ma-gap"
+      ],
+      "style": {
+        "color": "amber",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "audit",
+      "title": "100 题手工审计｜待采样",
+      "body": "固定数据集版本、验证切分与抽样种子，每题一张子卡。记录查询 ID、编辑/保留实体、关系、正例是否在 Top-50、最高错误候选及错误类型。汇总时分别报总题数、关系题数和池内可纠正题数。",
+      "parent": "mine",
+      "links": [
+        "circo",
+        "cirr",
+        "ma-gap"
+      ]
+    },
+    {
+      "id": "falsify",
+      "title": "最小证伪｜固定候选，交换左右",
+      "body": "在同一初排 Top-50 中比较原分、实体匹配、实体加位置三组。先用人工框给关系核验一个上限，再换检测框；把左右互换作为负对照。同时报告覆盖率、池内胜率和额外延迟。",
+      "parent": "mine",
+      "links": [
+        "geo",
+        "triple",
+        "ranks",
+        "timing"
+      ],
+      "style": {
+        "color": "amber",
+        "emphasis": "key"
+      }
+    },
+    {
+      "id": "routes",
+      "title": "A / B / C｜如何根据结果转向",
+      "body": "A：人工框和预测框都改善关系题，扩展到更多关系。B：只有人工框有效，先审计实例定位。C：人工框也无改善，检查关系标签、候选覆盖及关系题占比，再决定是否继续。以上是预设决策条件。",
+      "parent": "mine",
+      "links": [
+        "maxsim",
+        "ma-gap",
+        "ablate"
+      ]
+    },
+    {
+      "id": "meeting",
+      "title": "导师 Meeting｜待填写",
+      "body": "每次会议点本卡旁的＋，写下日期、导师原话、决定、负责人、下次可交付结果。讨论公平性时可直接打开关联的基准表。",
+      "parent": "mine",
+      "links": [
+        "circo",
+        "fair"
+      ]
+    },
+    {
+      "id": "s-circo",
+      "parent": "circo",
+      "title": "SEARLE 表 3｜原始 CIRCO 基线",
+      "body": "按四个截断值看 mAP，再与后续方法在相同视觉底座上的结果比较。",
+      "anchor": {
+        "paper": "searle",
+        "page": 8,
+        "box": [
+          0.075,
+          0.495,
+          0.405,
+          0.225
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "ct-circo",
+      "parent": "circo",
+      "title": "ConText-CIR 表 3｜按底座分组",
+      "body": "沿表格左侧核对视觉编码器，再读取同组 mAP。训练数据与模型变体的消融在同页右侧。",
+      "anchor": {
+        "paper": "context",
+        "page": 8,
+        "box": [
+          0.094,
+          0.079,
+          0.395,
+          0.71
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "os-main",
+      "parent": "circo",
+      "title": "OSrCIR 表 1｜CIRCO 与 CIRR",
+      "body": "同一次方法比较有两套指标，左侧看多正例 mAP，右侧看全库和子集召回。",
+      "anchor": {
+        "paper": "osrcir",
+        "page": 5,
+        "box": [
+          0.09,
+          0.077,
+          0.82,
+          0.321
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "s-cirr",
+      "parent": "cirr",
+      "title": "SEARLE 表 2｜全库与组内排名",
+      "body": "全库 R@1 与组内 R@1 的分母和候选范围不同。记录结果时保留列名。",
+      "anchor": {
+        "paper": "searle",
+        "page": 7,
+        "box": [
+          0.075,
+          0.326,
+          0.83,
+          0.25
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "ct-cirr",
+      "parent": "cirr",
+      "title": "ConText-CIR 表 2｜零样本协议",
+      "body": "对照第 6 页表 1 的训练设置。表 2 对 CIRR 使用零样本设置。",
+      "anchor": {
+        "paper": "context",
+        "page": 7,
+        "box": [
+          0.094,
+          0.077,
+          0.821,
+          0.464
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "ct-train",
+      "parent": "cirr",
+      "title": "ConText-CIR 表 1｜训练设置",
+      "body": "对照表 2 时分别记录训练是否使用 CIRR，以及每个模型采用的底座。",
+      "anchor": {
+        "paper": "context",
+        "page": 6,
+        "box": [
+          0.094,
+          0.077,
+          0.82,
+          0.329
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "v-fashion",
+      "parent": "fashion",
+      "title": "VCRD 表 2｜免任务训练比较",
+      "body": "按底座和是否 training-free 分组，再读取服装类别与平均召回。",
+      "anchor": {
+        "paper": "vcrd",
+        "page": 7,
+        "box": [
+          0.082,
+          0.104,
+          0.837,
+          0.38
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "os-fashion",
+      "parent": "fashion",
+      "title": "OSrCIR 表 3｜按服装类别拆开",
+      "body": "平均指标上升时，仍需检查三个品类是否同向变化。",
+      "anchor": {
+        "paper": "osrcir",
+        "page": 7,
+        "box": [
+          0.09,
+          0.074,
+          0.82,
+          0.312
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "s-fashion",
+      "parent": "fashion",
+      "title": "SEARLE 表 1｜验证集基线",
+      "body": "先对照三个品类，再读平均值。附注区分对比方法的训练设置。",
+      "anchor": {
+        "paper": "searle",
+        "page": 7,
+        "box": [
+          0.075,
+          0.073,
+          0.83,
+          0.25
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "fine-benchmark",
+      "parent": "fashion",
+      "title": "FineCIR 表 1｜细粒度修改版本",
+      "body": "Fine-FashionIQ 和 Fine-CIRR 使用细化后的指令。与原始基准的结果分栏记录。",
+      "anchor": {
+        "paper": "finecir",
+        "page": 7,
+        "box": [
+          0.09,
+          0.075,
+          0.82,
+          0.33
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "fine-ablation",
+      "parent": "fashion",
+      "title": "FineCIR 表 3｜组件消融",
+      "body": "逐行核对变体与完整模型在两个细粒度基准上的 R@K。",
+      "anchor": {
+        "paper": "finecir",
+        "page": 8,
+        "box": [
+          0.09,
+          0.075,
+          0.4,
+          0.22
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "ma-full",
+      "parent": "ma",
+      "title": "MA-CIR 表 1｜完整候选集",
+      "body": "表 1 使用完整候选集合；二选一准确率在表 2。两个协议分别汇报。",
+      "anchor": {
+        "paper": "macir",
+        "page": 6,
+        "box": [
+          0.51,
+          0.075,
+          0.405,
+          0.5
+        ],
+        "color": "lavender"
+      }
+    },
+    {
+      "id": "edir-main",
+      "parent": "edir",
+      "title": "EDIR 表 3｜按编辑类别读 R@1",
+      "body": "在各编辑类别下查看第一名是否正确，再按表注核对平均方式。",
+      "anchor": {
+        "paper": "edir",
+        "page": 6,
+        "box": [
+          0.11,
+          0.075,
+          0.78,
+          0.335
+        ],
+        "color": "lavender"
+      }
+    }
   ]
 }
