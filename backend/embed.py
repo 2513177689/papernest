@@ -9,6 +9,7 @@
         data_dir='/srv/data/papernest',
         prefix='/api/papernest',
         features={'discover', 'search', 'library', 'reader', 'notes', 'study'},
+        llm={'name': '宿主平台', 'base_url': 'https://api.deepseek.com', 'api_key': '…', 'model': 'deepseek-chat'},
     )
     app.include_router(pn.router)
     pn.install_handlers(app)
@@ -19,7 +20,9 @@
 与独立版的区别：
 - 不加载 PaperNest 自己的账号表和研究小组（groups），这两部分交给宿主；
 - 每个宿主用户对应一个独立的数据空间 accounts/h-<id>/，互相隔离；
-- features 之外的接口返回 404，前端也会隐藏对应入口，用多少开多少。
+- features 之外的接口返回 404，前端也会隐藏对应入口，用多少开多少；
+- 传了 llm 时，翻译、概览、全文解读、导图等 AI 功能都用宿主统一提供的模型（OpenAI Chat 兼容），
+  各用户的服务商与密钥设置停用、查看密钥的接口关闭，设置页只显示宿主的模型名。
 """
 from __future__ import annotations
 
@@ -62,13 +65,17 @@ def _space(user_id: str) -> str:
 
 
 def create_module(identity: Callable[[Request], dict | None], data_dir: str | Path | None = None,
-                  prefix: str = '/api/papernest', features: set[str] | None = None) -> EmbeddedPaperNest:
+                  prefix: str = '/api/papernest', features: set[str] | None = None,
+                  llm: dict | None = None) -> EmbeddedPaperNest:
     features = set(features or DEFAULT_FEATURES) - {'groups'}
     # db / core 在导入时读取这两个环境变量，必须先设置
     if data_dir:
         os.environ['PAPERNEST_DATA'] = str(Path(data_dir).resolve())
     os.environ['PAPERNEST_FEATURES'] = ','.join(sorted(features))
-    from . import core, db  # noqa: E402  延迟导入
+    from . import ai, core, db  # noqa: E402  延迟导入
+
+    # 宿主统一提供模型时，所有 AI 功能共用它（{name, base_url, api_key, model, protocol}）；不传则沿用按用户配置
+    ai.configure_host_llm(llm)
 
     core.FEATURES.clear()
     core.FEATURES.update(features)

@@ -129,12 +129,12 @@ def compact(p):
 @router.get('/bootstrap')
 async def bootstrap(request:Request):
     return dict(token=request.state.user['csrf'],features=sorted(FEATURES),directions=db.all_rows('directions'),settings=ai.settings(),
-        providers=ai.public_providers(),secrets={k:bool(v) for k,v in db.setting('secrets',{}).items()},
+        providers=ai.public_providers(),host_llm=ai.host_public(),secrets={k:bool(v) for k,v in db.setting('secrets',{}).items()},
         counts={'papers':len(db.all_rows('papers')),'saved':sum(p.get('saved',False) for p in db.all_rows('papers'))})
 
 
 @router.get('/settings')
-async def settings_get():return {'settings':ai.settings(),'providers':ai.public_providers(),'usage':ai.usage_rows(),
+async def settings_get():return {'settings':ai.settings(),'providers':ai.public_providers(),'host_llm':ai.host_public(),'usage':ai.usage_rows(),
     'secrets':{k:bool(v) for k,v in db.setting('secrets',{}).items()}}
 
 
@@ -167,6 +167,7 @@ async def provider_put(pid:str,request:Request):
 
 @router.post('/providers/{pid}/reveal')
 async def provider_reveal(pid:str):
+    if ai.HOST is not None:raise ValueError('模型密钥由宿主平台保管，不在这里显示。')
     return {'api_key':decrypt(ai.provider(pid).get('key',''))}
 
 

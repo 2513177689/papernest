@@ -43,3 +43,46 @@ def test_embedded_isolation_and_feature_switches():
     finally:
         core.FEATURES.clear()
         core.FEATURES.update(saved)
+
+
+def test_host_provided_llm():
+    """宿主统一提供模型：不读各用户的服务商设置，密钥不外露，请求发到宿主配置的接口。"""
+    import asyncio
+    import httpx
+    from backend import ai, db
+
+    saved = set(core.FEATURES)
+    calls = []
+
+    def handler(request):
+        calls.append((str(request.url), request.headers.get('authorization'), request.read().decode()))
+        return httpx.Response(200, json={'choices': [{'message': {'content': 'OK'}}], 'usage': {'prompt_tokens': 3, 'completion_tokens': 1}})
+
+    real_client = httpx.AsyncClient
+    try:
+        pn = create_module(identity=identity, prefix='/api/pn', features={'library', 'settings'},
+                           llm={'name': '测试平台', 'base_url': 'https://llm.example.com/v1', 'api_key': 'sk-host', 'model': 'm-1'})
+        host = FastAPI()
+        host.include_router(pn.router)
+        pn.install_handlers(host)
+        c = TestClient(host)
+        u = {'x-user': 'carol', 'x-hub-token': 'host-token'}
+        boot = c.get('/api/pn/bootstrap', headers=u).json()
+        assert boot['host_llm'] == {'name': '测试平台', 'model': 'm-1', 'available': True}
+        assert [p['id'] for p in boot['providers']] == ['host'] and 'key' not in boot['providers'][0]
+        assert c.post('/api/pn/providers/host/reveal', headers=u).status_code == 400  # 宿主的密钥不外露
+        assert c.put('/api/pn/providers/deepseek', headers=u, json={'api_key': 'x'}).status_code == 400
+        ai.httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
+        r = c.post('/api/pn/providers/host/test', headers=u)
+        assert r.status_code == 200 and r.json()['model'] == 'm-1', r.text
+        url, auth, body = calls[-1]
+        assert url == 'https://llm.example.com/v1/chat/completions' and auth == 'Bearer sk-host' and '"model":"m-1"' in body
+        # 宿主没配模型：给出明确提示而不是去读用户设置
+        create_module(identity=identity, prefix='/api/pn', features={'library', 'settings'}, llm={'name': '测试平台'})
+        r = c.post('/api/pn/providers/host/test', headers=u)
+        assert r.status_code == 400 and '还没有配置大模型' in r.json()['detail']
+    finally:
+        ai.httpx.AsyncClient = real_client
+        ai.configure_host_llm(None)
+        core.FEATURES.clear()
+        core.FEATURES.update(saved)

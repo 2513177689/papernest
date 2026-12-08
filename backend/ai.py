@@ -11,6 +11,26 @@ from .catalog import PROVIDERS,DEFAULT_SETTINGS
 from .security import decrypt,encrypt,public_url
 
 _budget_lock=asyncio.Lock()
+# 嵌入宿主平台时由宿主统一提供的模型：{name, base_url, api_key, model, protocol}。
+# 设置后所有 AI 功能都用它，各用户的服务商与密钥设置停用；None 表示独立运行，沿用原来的按用户配置。
+HOST=None
+
+
+def configure_host_llm(config):
+    global HOST
+    HOST=dict(config) if config is not None else None
+
+
+def host_public():
+    """给前端看的宿主模型信息（不含密钥）；独立运行时为 None。"""
+    if HOST is None:return None
+    return {'name':HOST.get('name') or '宿主平台','model':HOST.get('model',''),
+            'available':bool(HOST.get('base_url') and HOST.get('api_key') and HOST.get('model'))}
+
+
+def _host_provider():
+    return {'id':'host','name':HOST.get('name') or '宿主平台','base_url':HOST.get('base_url',''),'model':HOST.get('model',''),
+            'protocol':HOST.get('protocol') or 'chat','key':'','help':'由宿主平台统一配置。','docs':''}
 
 
 def settings():
@@ -18,6 +38,7 @@ def settings():
 
 
 def provider(pid=None):
+    if HOST is not None:return _host_provider()
     pid=pid or settings()['active_provider']
     preset=next((x for x in PROVIDERS if x['id']==pid),None)
     if not preset: raise ValueError('未知模型服务商。')
@@ -25,10 +46,13 @@ def provider(pid=None):
 
 
 def public_providers():
+    if HOST is not None:
+        return [{k:v for k,v in _host_provider().items() if k!='key'} | {'has_key':bool(HOST.get('api_key'))}]
     return [dict((k,v) for k,v in provider(p['id']).items() if k!='key') | {'has_key':bool(provider(p['id']).get('key'))} for p in PROVIDERS]
 
 
 def save_provider(pid,values):
+    if HOST is not None:raise ValueError('模型由宿主平台统一配置，这里不能修改。')
     p=provider(pid)
     for field in ['base_url','model','protocol','workspace','input_price','output_price']:
         if field in values: p[field]=values[field]
@@ -40,6 +64,8 @@ def save_provider(pid,values):
 
 
 def task_provider(task, pid=None, model=None):
+    if HOST is not None:
+        return _host_provider()
     config = settings()
     if task in {'translate', 'abstract_zh'}:
         pid = pid or config.get('translate_provider')
@@ -52,6 +78,8 @@ def task_provider(task, pid=None, model=None):
 
 
 async def list_models(pid, draft):
+    if HOST is not None:
+        raise ValueError('模型由宿主平台统一配置。')
     saved = provider(pid)
     base = str(draft.get('base_url') or saved['base_url']).rstrip('/')
     protocol = draft.get('protocol') or saved['protocol']
@@ -134,10 +162,16 @@ def api_error(status):
 
 
 async def generate(system,prompt,task='summary',pid=None,cache=True,model=None,validate=None):
-    p=task_provider(task,pid,model);key=decrypt(p.get('key',''))
-    if not key and p['id']!='custom': raise ValueError('请先在“模型与设置”中保存 API Key 并测试连接。')
-    if not p['base_url'] or not p['model']: raise ValueError('请配置接口地址和模型名称。')
-    await asyncio.to_thread(public_url,p['base_url'],p['id']=='custom')
+    p=task_provider(task,pid,model)
+    if HOST is not None:
+        key=HOST.get('api_key','')
+        if not (key and p['base_url'] and p['model']):raise ValueError(f"{p['name']}还没有配置大模型，请联系管理员。")
+    else:
+        key=decrypt(p.get('key',''))
+        if not key and p['id']!='custom': raise ValueError('请先在“模型与设置”中保存 API Key 并测试连接。')
+        if not p['base_url'] or not p['model']: raise ValueError('请配置接口地址和模型名称。')
+    if HOST is None:  # 用户填写的地址要防 SSRF；宿主的地址由宿主管理员配置，不在此检查
+        await asyncio.to_thread(public_url,p['base_url'],p['id']=='custom')
     fingerprint=json.dumps([p['id'],p['base_url'],p['model'],p['protocol'],system,prompt,'v1'],ensure_ascii=False)
     cache_key=hashlib.sha256(fingerprint.encode()).hexdigest()
     if cache:

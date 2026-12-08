@@ -137,6 +137,8 @@ pn = create_module(
     data_dir='/srv/data/papernest',
     prefix='/api/papernest',
     features={'discover', 'search', 'classics', 'library', 'reader', 'notes', 'study', 'courses', 'directions', 'settings', 'jobs'},
+    # 可选：宿主统一提供模型（OpenAI Chat 兼容），所有用户、所有 AI 功能共用
+    llm={'name': '宿主平台名', 'base_url': 'https://api.deepseek.com', 'api_key': 'sk-...', 'model': 'deepseek-chat'},
 )
 app.include_router(pn.router)
 pn.install_handlers(app)
@@ -150,6 +152,7 @@ import {PaperNestModule} from 'papernest/frontend/src/embed';
 
 - 每个宿主用户对应独立数据空间 `accounts/h-<id>/`；不加载 PaperNest 自己的账号和研究小组。
 - `features` 未列出的功能（如 `zotero`、`backup`、`groups`）接口返回 404，界面入口也会隐藏。
+- 传了 `llm` 时，翻译、概览、全文解读、导图和 AI 精筛都用宿主的模型：各用户的服务商与密钥设置停用，查看密钥的接口关闭，“模型与设置”页只显示宿主的模型名和“测试连接”。宿主没配好模型时，AI 功能会提示“还没有配置大模型”，不会去读用户自己的设置。每日调用次数和 token 上限仍按用户分别生效。不传 `llm` 则和以前一样按用户配置。
 - 主题色由 `--pn-accent`、`--pn-tint-*`、`--pn-ink` 等变量控制，宿主在 `.pn-root` 上覆盖即可换色，见 `frontend/src/theme.css`。
 
 ## 后续计划与反馈
