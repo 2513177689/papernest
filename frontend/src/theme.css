@@ -116,6 +116,14 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
 .pn-subnav .direction-picker { flex-shrink: 0; max-width: 200px; }
 .pn-embedded.is-reading .main, .pn-embedded.study-focused .main { padding-top: 0; }
 .app-shell.pn-embedded.study-focused { height: calc(100dvh - var(--pn-host-top, 0px)); }
+/* 阅读页嵌入时也要有确定的高度：PDF 区域在自己内部滚动，阅读器才只渲染可见的几页。
+   没有这一条时 PDF 区域会被撑成“所有页之和”那么高：滚轮被外层吃掉，所有页面同时渲染，CPU 占满。
+   宿主用 --pn-host-top / --pn-host-bottom 告诉 PaperNest 上下各被占用了多少（顶部留白、底部导航栏等）。 */
+.app-shell.pn-embedded.is-reading {
+  display: flex; flex-direction: column; overflow: hidden; min-height: 420px;
+  height: calc(100dvh - var(--pn-host-top, 0px) - var(--pn-host-bottom, 0px));
+}
+.pn-embedded.is-reading .workspace { flex: 1; min-height: 0; }
 
 @media (max-width: 760px) {
   .pn-subnav { flex-direction: column; align-items: stretch; }
