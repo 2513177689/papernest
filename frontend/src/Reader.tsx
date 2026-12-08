@@ -1,7 +1,7 @@
 import {SharePaper} from './Groups';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Download, GitBranch, Highlighter, Languages, LoaderCircle, NotebookPen, PanelRight, X} from 'lucide-react';
-import {api, safeUrl} from './api';
+import {api, safeUrl,apiBase,hasFeature} from './api';
 import type {Note, Paper, Summary} from './api';
 import PdfViewport, {noteSegments} from './PdfViewport';
 import type {PdfView, Position, SelectedText} from './PdfViewport';
@@ -267,7 +267,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
         <select aria-label="阅读状态" value={paper.status} onChange={e => action('status', async () => {
           await api('/papers/' + id, 'PATCH', {status:e.target.value, saved:true}); await refresh();
         })}>{['未读', '稍后读', '正在读', '已读'].map(value => <option key={value}>{value}</option>)}</select>
-        {paper.pdf_file && <a className="button" href={'/api/papers/' + id + '/pdf'} target="_blank" rel="noreferrer"><Download size={15}/>另存 PDF</a>}
+        {paper.pdf_file && <a className="button" href={apiBase()+'/papers/' + id + '/pdf'} target="_blank" rel="noreferrer"><Download size={15}/>另存 PDF</a>}
         <button onClick={() => openStudy(paper)}><GitBranch size={15}/>专题导图</button>
         <button onClick={() => setRelations(true)}>文献图谱</button>
       </div>
@@ -289,7 +289,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
             }}/></label>
             {paper.url && <a href={safeUrl(paper.url)} target="_blank" rel="noreferrer">论文来源 ↗</a>}
           </div></div>
-          : <PdfViewport key={paper.pdf_hash} ref={viewer} file={'/api/papers/' + id + '/pdf'} initial={scrollPosition.current}
+          : <PdfViewport key={paper.pdf_hash} ref={viewer} file={apiBase()+'/papers/' + id + '/pdf'} initial={scrollPosition.current}
             zoom={zoom} extracted={textMode ? paper.pages : undefined} notes={matchingNotes} activeNote={activeNote}
             onPosition={markPosition} onSelection={updateSelection} onOutline={setOutline} onCount={ready}
             onPickNotes={ids => {
@@ -349,7 +349,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
                   {entry.text && <b>{entry.text}</b>}{entry.quote && <span className="note-excerpt">{entry.quote}</span>}
                   {entry.kind==='area' && <span className="note-excerpt">框选区域</span>}
                 </button>
-                {entry.quote&&entry.file_hash===paper.pdf_hash&&<button className="text-button" onClick={()=>{setShareBody(entry.text);setShareAnchor({page:entry.page,hash:entry.file_hash,quote:entry.quote});}}>分享这条笔记</button>}
+                {hasFeature('groups')&&entry.quote&&entry.file_hash===paper.pdf_hash&&<button className="text-button" onClick={()=>{setShareBody(entry.text);setShareAnchor({page:entry.page,hash:entry.file_hash,quote:entry.quote});}}>分享这条笔记</button>}
                 <button className="note-edit"  aria-label="编辑笔记" onClick={()=>{setEditing(entry.id);setEditText(entry.text);setEditInk(entry.color || 'mint');}}>编辑</button>
               </>}
             </article>)}</div>
@@ -373,7 +373,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
         {(!shownTranslation || shownTranslation.error) && <button onClick={() => translate(selection, Boolean(shownTranslation?.error))}>{shownTranslation?.error ? '重试' : '翻译'}</button>}
         <button disabled={!!busy} onClick={() => saveNote(true)}><Highlighter size={15}/>高亮保存</button>
         <button onClick={() => {setComposing(true);chooseTab('notes'); requestAnimationFrame(() => noteEditor.current?.focus({preventScroll:true}));}}><NotebookPen size={15}/>记笔记</button>
-        <button onClick={()=>{setShareBody('');setShareAnchor({hash:paper.pdf_hash,page:selection.segments[0].page,quote:selection.quote});updateSelection(null);}}>小组讨论</button>
+        {hasFeature('groups')&&<button onClick={()=>{setShareBody('');setShareAnchor({hash:paper.pdf_hash,page:selection.segments[0].page,quote:selection.quote});updateSelection(null);}}>小组讨论</button>}
         <button disabled={!!busy} onClick={() => {void ask('explain', selection.quote);updateSelection(null);}}>术语解释</button>
       </div>
     </div>}

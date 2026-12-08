@@ -1,3 +1,4 @@
+import {apiBase} from './api';
 import {ArrowUpRight, ChevronRight, NotebookPen} from 'lucide-react';
 import type {Note} from './api';
 
@@ -10,7 +11,7 @@ export default function PaperNotes({notes,open}:{notes:Note[];open:(note:Note)=>
   }
   return <>
     <div className="page-heading"><div><h1>阅读笔记</h1><p>{groups.size} 篇论文 · {notes.length} 条笔记</p></div>
-      <a className="button" href="/api/export/notes">导出 Markdown</a></div>
+      <a className="button" href={apiBase()+'/export/notes'}>导出 Markdown</a></div>
     {Array.from(groups,([paperId,entries])=><details key={paperId} className="paper-notebook">
       <summary><ChevronRight size={17}/><strong>{entries[0].paper_title || '未命名论文'}</strong><span>{entries.length} 条笔记</span></summary>
       <ul>{entries.map(n=><li key={n.id}><button onClick={()=>open(n)} data-color={n.color || 'mint'}>

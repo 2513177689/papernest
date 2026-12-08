@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {ArrowLeft, BookOpen, ChevronRight, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, NotebookPen, Pencil, Plus, Scan, Search, SplitSquareHorizontal, Trash2, X} from 'lucide-react';
-import {api} from './api';
+import {api,apiBase} from './api';
 import type {Note, Paper} from './api';
 import type {Position} from './PdfViewport';
 import StudyDocument from './StudyDocument';
@@ -381,7 +381,7 @@ function OpenStudy({initial, initialPaper, userId, autoTranslate, back}:{
   const source=card?.source ?? undefined;
   function thumbnail(note:Note) {
     return note.kind==='area'&&note.file_hash&&note.file_hash===papers.get(note.paper_id)?.pdf_hash
-      ? '/api/notes/'+encodeURIComponent(note.id)+'/preview' : undefined;
+      ? apiBase()+'/notes/'+encodeURIComponent(note.id)+'/preview' : undefined;
   }
   const candidates=unlinked.flatMap(id=>activeNotes.filter(note=>note.id===id));
   const currentPaper=papers.get(paperId);

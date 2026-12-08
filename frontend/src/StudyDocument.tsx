@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {BookOpen, ChevronLeft, ChevronRight, Highlighter, Scan, Upload} from 'lucide-react';
-import {api} from './api';
+import {api,apiBase} from './api';
 import type {Note, Paper, Segment} from './api';
 import PdfViewport, {noteSegments} from './PdfViewport';
 import type {PdfView, Position} from './PdfViewport';
@@ -123,7 +123,7 @@ export default function StudyDocument({paper, notes, active, arrival, initial, r
         </button>
       </div>
     </div>
-    <PdfViewport ref={doc} file={'/api/papers/'+paper.id+'/pdf'} initial={position.current}
+    <PdfViewport ref={doc} file={apiBase()+'/papers/'+paper.id+'/pdf'} initial={position.current}
       zoom={zoom} notes={notes} activeNote={active} areaMode={mode==='area'} areaSelection={areaSelection}
       onArea={segment=>select(segment?{kind:'area',quote:'',segments:[segment]}:null)}
       onPosition={next=>{

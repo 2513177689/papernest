@@ -1,3 +1,4 @@
+import {apiBase} from './api';
 import {useEffect,useState} from 'react';
 import {MessageCircle,X} from 'lucide-react';
 
@@ -6,7 +7,7 @@ type Alert={id:number;team:string;group_name:string;author:string;preview:string
 export default function ChatAlerts({enter}:{enter:(group:string)=>void}) {
   const [alerts,setAlerts]=useState<Alert[]>([]);
   useEffect(()=>{
-    const source=new EventSource('/api/groups/notifications');
+    const source=new EventSource(apiBase()+'/groups/notifications');
     source.onmessage=e=>{
       const item:Alert=JSON.parse(e.data);
       setAlerts(old=>{
