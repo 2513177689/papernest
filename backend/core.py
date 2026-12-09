@@ -134,7 +134,7 @@ async def bootstrap(request:Request):
 
 
 @router.get('/settings')
-async def settings_get():return {'settings':ai.settings(),'providers':ai.public_providers(),'host_llm':ai.host_public(),'usage':ai.usage_rows(),
+async def settings_get():return {'settings':ai.settings(),'providers':ai.public_providers(),'host_llm':ai.host_public(),'in_use':ai.in_use(),'usage':ai.usage_rows(),
     'secrets':{k:bool(v) for k,v in db.setting('secrets',{}).items()}}
 
 

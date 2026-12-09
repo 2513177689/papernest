@@ -74,10 +74,39 @@ def save_provider(pid,values):
     if values.get('clear_key'): p['key']=''
     if p['protocol'] not in {'chat','responses','anthropic','gemini'}: raise ValueError('不支持的接口协议。')
     db.set_setting('provider:'+pid,p)
+    if HOST is not None:_follow_own_provider(pid,p,bool(values.get('clear_key')))
+
+
+def _usable(p):
+    """这个服务商配好了没有：有密钥（自定义服务可以不要密钥）、地址和模型。"""
+    if p['id']=='host':return bool(HOST and HOST.get('api_key') and p.get('base_url') and p.get('model'))
+    return bool((p.get('key') or p['id']=='custom') and p.get('base_url') and p.get('model'))
+
+
+def _follow_own_provider(pid,p,cleared):
+    """嵌入平台时：在论文模块里保存了一套能用的自己的接口，论文模块就改用它；清除密钥后回到平台模型。"""
+    general=db.setting('general',{})
+    if cleared:
+        if general.get('active_provider')==pid:general['active_provider']='host'
+        for k in ('deep_provider','translate_provider'):
+            if general.get(k)==pid:general[k]=''
+    elif _usable(p):
+        general['active_provider']=pid
+    else:
+        return
+    db.set_setting('general',general)
+
+
+def in_use(task='summary'):
+    """这项任务现在实际用的是哪个模型（给设置页显示）。"""
+    try:p=task_provider(task)
+    except ValueError:return None
+    return {'id':p['id'],'name':p['name'],'model':p.get('model',''),'own':p['id']!='host','ready':_usable(p)}
 
 
 def task_provider(task, pid=None, model=None):
     config = settings()
+    explicit = pid
     if task in {'translate', 'abstract_zh', 'annotate'}:
         pid = pid or config.get('translate_provider')
         model = model or config.get('translate_model')
@@ -85,6 +114,9 @@ def task_provider(task, pid=None, model=None):
         pid = pid or config.get('deep_provider')
         model = model or config.get('deep_model')
     option = provider(pid)
+    if HOST is not None and not explicit and option['id'] != 'host' and not _usable(option):
+        # 嵌入平台时，自己的接口没配好（例如密钥已清除）就回到平台模型；模型名是给自己接口填的，不沿用
+        option, model = _host_provider(), None
     return option | {'model': model or option['model']}
 
 
