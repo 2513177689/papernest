@@ -1,7 +1,7 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import type {CSSProperties, ReactNode} from 'react';
 import {ArrowLeft, BookOpen, ChevronRight, FileText, GitBranch, Highlighter, Link2, LoaderCircle, Maximize2, Minimize2, NotebookPen, Pencil, Plus, Scan, Search, SplitSquareHorizontal, Trash2, X} from 'lucide-react';
-import {api} from './api';
+import {api,apiBase,safeUrl} from './api';
 import type {Note, Paper} from './api';
 import type {Position} from './PdfViewport';
 import StudyDocument from './StudyDocument';
@@ -18,7 +18,8 @@ export type StudyEntry = {paper?:Paper; collection?:string};
 type Overview = {id:string; name:string; paper_ids:string[]; updated:string};
 type ListedBoard = Overview & {card_count:number; example?:string};
 type StudyExample = {id:string; name:string; description:string; paper_count:number; card_count:number; installed:boolean};
-type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; root_style?:StudyNodeStyle; detached_note_ids?:string[]; selected?:string; example?:string; imported_count?:number};
+type Missing = {id:string; label:string; title:string; url:string; reason?:string};
+type Board = Overview & {papers:Pick<Paper,'id'|'title'|'pdf_hash'|'pdf_file'>[]; cards:StudyCard[]; root_style?:StudyNodeStyle; detached_note_ids?:string[]; selected?:string; example?:string; imported_count?:number; missing?:Missing[]};
 type Doc = {paper:Paper; notes:Note[]};
 type Location = {id:string; position:Position; hash:string};
 type Layout = 'split'|'document'|'map';
@@ -26,6 +27,29 @@ const inks = [['mint','薄荷绿'],['sky','雾蓝'],['lavender','淡紫'],['rose
 const errorText = (error:unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
 const boardApi = '/study-boards';
 const updatedDate = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'short',day:'numeric'});
+
+/** 样例里有些原文出版方不让程序下载（如 ACM Digital Library）：列出来，学生在浏览器里下载后上传，或稍后重试。 */
+function MissingPapers({example, missing, update}:{example:string; missing:Missing[]; update:(board:Board)=>void}) {
+  const [busy,setBusy]=useState('');
+  const [error,setError]=useState('');
+  async function act(key:string, fn:()=>Promise<Board>) {
+    setBusy(key); setError('');
+    try {update(await fn());} catch (err) {setError(errorText(err));} finally {setBusy('');}
+  }
+  return <details className="study-missing">
+    <summary>还有 {missing.length} 篇原文没能自动下载，点开补上</summary>
+    <p>这些论文所在的出版方网站不允许程序直接下载。在浏览器里打开论文页面下载 PDF，再点“上传 PDF”；引用它的导图卡片会自动定位到原文。</p>
+    <ul>{missing.map(item=><li key={item.id}>
+      <span><b>{item.label}</b> {item.title}</span>
+      <a href={safeUrl(item.url)} target="_blank" rel="noreferrer">论文页面 ↗</a>
+      <label className="button">{busy===item.id?'上传中…':'上传 PDF'}<input hidden type="file" accept=".pdf" disabled={!!busy}
+        onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file){const form=new FormData();form.append('file',file);
+          void act(item.id,()=>api<Board>('/study-examples/'+example+'/papers/'+item.id,'POST',form));}}}/></label>
+    </li>)}</ul>
+    <div className="row"><button type="button" disabled={!!busy} onClick={()=>void act('retry',()=>api<Board>('/study-examples/'+example+'?retry=true','POST'))}>
+      {busy==='retry'?'正在重试…':'重新尝试下载'}</button>{error&&<small role="alert">{error}</small>}</div>
+  </details>;
+}
 
 function StudyDialog({title, close, children}:{title:string; close:()=>void; children:ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null);
@@ -381,7 +405,7 @@ function OpenStudy({initial, initialPaper, userId, autoTranslate, back}:{
   const source=card?.source ?? undefined;
   function thumbnail(note:Note) {
     return note.kind==='area'&&note.file_hash&&note.file_hash===papers.get(note.paper_id)?.pdf_hash
-      ? '/api/notes/'+encodeURIComponent(note.id)+'/preview' : undefined;
+      ? apiBase()+'/notes/'+encodeURIComponent(note.id)+'/preview' : undefined;
   }
   const candidates=unlinked.flatMap(id=>activeNotes.filter(note=>note.id===id));
   const currentPaper=papers.get(paperId);
@@ -423,6 +447,7 @@ function OpenStudy({initial, initialPaper, userId, autoTranslate, back}:{
           <GitBranch size={16}/><span>导图</span></button>
       </div>
     </header>
+    {board.example && board.missing && board.missing.length>0 && <MissingPapers example={board.example} missing={board.missing} update={next=>setBoard(next)}/>}
     {error && <div className="alert study-alert" role="alert">{error}
       <button className="icon-button" aria-label="关闭提示" onClick={()=>setError('')}><X size={15}/></button></div>}
     <div ref={split} className={'study-split show-'+shown} style={{'--study-ratio':ratio+'%'} as CSSProperties}>

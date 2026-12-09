@@ -108,8 +108,10 @@ v0.1.0 开发验证包括 16 项后端测试、TypeScript 与生产构建、桌�
 ## 数据位置与架构
 
 ```text
-frontend/src/       React 界面、PDF 阅读器、模型设置
-backend/app.py     HTTP API、调度、导入导出、备份恢复
+frontend/src/       React 界面、PDF 阅读器、模型设置；embed.tsx 为嵌入入口
+backend/core.py    论文相关 HTTP API、调度、导入导出、备份恢复
+backend/app.py     独立运行：账号、研究小组、本机访问保护、静态页面
+backend/embed.py   嵌入其他平台的适配层
 backend/sources.py arXiv / OpenAlex / Crossref、去重、PDF 提取
 backend/recommend.py 相关性排序与课程匹配
 backend/ai.py      模型协议、缓存、预算、总结与向量
@@ -122,6 +124,36 @@ tests/             后端核心行为测试
 可通过 `PAPERNEST_DATA` 环境变量指定独立数据目录。后台错误对用户显示可理解的提示；不将密钥返回前端。官方服务域名兼容本机 DNS 代理的 fake-IP 地址段；自定义服务与外部 PDF 地址仍做公网/本机范围检查。
 
 第三方软件许可见各依赖；若将本项目分发或用于闭源产品，尤其应核对 PyMuPDF 的 AGPL/商业许可要求。
+
+## 嵌入其他平台
+
+PaperNest 可以作为一个模块接入别的网站，宿主只需提供“当前用户是谁”，账号、登录和 CSRF 由宿主负责。
+
+```python
+from backend.embed import create_module
+
+pn = create_module(
+    identity=lambda request: {'id': 'u123', 'name': '小明', 'csrf': '...'},  # 未登录返回 None
+    data_dir='/srv/data/papernest',
+    prefix='/api/papernest',
+    features={'discover', 'search', 'classics', 'library', 'reader', 'notes', 'study', 'courses', 'directions', 'settings', 'jobs'},
+    # 可选：宿主统一提供模型（OpenAI Chat 兼容），所有用户、所有 AI 功能共用
+    llm={'name': '宿主平台名', 'base_url': 'https://api.deepseek.com', 'api_key': 'sk-...', 'model': 'deepseek-chat'},
+)
+app.include_router(pn.router)
+pn.install_handlers(app)
+# 宿主的 lifespan 中：await pn.startup() …… await pn.shutdown()
+```
+
+```tsx
+import {PaperNestModule} from 'papernest/frontend/src/embed';
+<PaperNestModule apiBase="/api/papernest" tokenHeader="X-Your-Csrf-Header" user={{id, name}} onUnauthorized={...}/>
+```
+
+- 每个宿主用户对应独立数据空间 `accounts/h-<id>/`；不加载 PaperNest 自己的账号和研究小组。
+- `features` 未列出的功能（如 `zotero`、`backup`、`groups`）接口返回 404，界面入口也会隐藏。
+- 传了 `llm` 时，翻译、概览、全文解读、导图和 AI 精筛都用宿主的模型：各用户的服务商与密钥设置停用，查看密钥的接口关闭，“模型与设置”页只显示宿主的模型名和“测试连接”。宿主没配好模型时，AI 功能会提示“还没有配置大模型”，不会去读用户自己的设置。每日调用次数和 token 上限仍按用户分别生效。不传 `llm` 则和以前一样按用户配置。
+- 主题色由 `--pn-accent`、`--pn-tint-*`、`--pn-ink` 等变量控制，宿主在 `.pn-root` 上覆盖即可换色，见 `frontend/src/theme.css`。
 
 ## 后续计划与反馈
 

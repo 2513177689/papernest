@@ -75,6 +75,23 @@ def test_dedup_preserves_user_state():
     assert not added and merged['id']==p['id'] and merged['saved'] and merged['abstract']=='updated'
 
 
+def test_batch_merge_dedups_against_library_and_within_batch():
+    """整批合并只读一次库：和库里已有的按 arXiv 号 / 标题+作者对上，同一批里重复的也合成一篇。"""
+    old=sources.merge_paper(sources.make_paper(title='Batch merge keeps reading state intact',arxiv_id='2501.00001',
+                                               source='arXiv',saved=True,status='在读'))[0]
+    same_arxiv=sources.make_paper(title='Batch merge keeps reading state intact (v2)',url='https://arxiv.org/abs/2501.00001v2',source='OpenAlex')
+    fresh=sources.make_paper(title='An entirely new paper about batched merging',authors=['Li Lei'],source='arXiv')
+    twin=sources.make_paper(title='An entirely new paper about batched merging',authors=['Li Lei','Han Meimei'],source='OpenAlex')
+    other=sources.make_paper(title='An entirely new paper about batched merging',authors=['Someone Else'],source='OpenAlex')
+    results=sources.merge_papers([same_arxiv,fresh,twin,other])
+    assert [added for _,added in results]==[False,True,False,True]
+    assert results[0][0]['id']==old['id'] and results[0][0]['saved'] and results[0][0]['status']=='在读'
+    assert results[2][0]['id']==results[1][0]['id'] and results[2][0]['sources']==['OpenAlex','arXiv']
+    assert results[3][0]['id']!=results[1][0]['id']
+    assert db.get('papers',results[1][0]['id'])['sources']==['OpenAlex','arXiv']
+    assert sources.merge_papers([])==[]
+
+
 def test_ranking_exclusions_and_feedback():
     direction=dict(id='ranking-test',name='RAG',description='',keywords=['retrieval'],excludes=['medical'])
     p=sources.make_paper(title='Retrieval enhanced language models',source='test')
@@ -152,8 +169,12 @@ def test_daily_job_retains_partial_source_errors(monkeypatch):
     async def good(*args,**kwargs):return [sources.make_paper(title='Retrieval methods for reliable evidence',source='arXiv',published=ai.today())],500
     async def bad(*args,**kwargs):raise ValueError('Source unavailable')
     monkeypatch.setattr(sources,'fetch_arxiv',good);monkeypatch.setattr(sources,'fetch_openalex',bad)
+    annotated=[]
+    async def annotate(direction,papers,progress=None):annotated.extend(p['id'] for p in papers);return {},''
+    monkeypatch.setattr(recommend,'annotate',annotate)  # 别让别的测试留下的假密钥去请求真实接口
     job=new_job('每日更新',d['id']);asyncio.run(run_job(job));saved=db.get('jobs',job['id'])
     assert saved['status']=='done' and saved['added']==1 and len(saved['warnings'])==2
+    assert len(annotated)==1  # 新抓到的论文会自动翻译、写推荐理由
     with db.connect() as c:c.execute('DELETE FROM directions WHERE id=?',(d['id'],))
 
 

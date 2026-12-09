@@ -62,12 +62,26 @@ def publish(direction, day, signature, lookup, source_states, warnings, related)
 def papers(snapshot, mode):
     mode=mode if mode in MODES else 'recommended'
     rows=(snapshot or {}).get('lists',{}).get(mode,[])
+    with db.connect() as c:  # 清单发布后才补上的中文译文和推荐理由
+        stored={r['paper_id']:json.loads(r['data']) for r in c.execute(
+            'SELECT paper_id,data FROM recommendations WHERE direction_id=?',((snapshot or {}).get('direction_id',''),))}
+    found={}
+    ids=[row['id'] for row in rows]
+    with db.connect() as c:  # 一次查出整张清单的论文（全部候选可能有几百篇，逐条查要好几秒）
+        for i in range(0,len(ids),500):
+            chunk=ids[i:i+500]
+            for r in c.execute(f"SELECT id,data FROM papers WHERE id IN ({','.join('?'*len(chunk))})",chunk):
+                found[r['id']]=json.loads(r['data'])
     output=[]
     for row in rows:
-        paper=db.get('papers',row['id'])
+        paper=found.get(row['id'])
         if not paper or (mode in {'recommended','extended'} and
                          (paper['status']=='已读' or paper.get('feedback')=='irrelevant')):
             continue
+        item=stored.get(row['id'],{})
+        later=item.get('analysis') if item.get('document')==recommend.doc(paper) else None
+        if later and (later.get('title_zh') or not row.get('analysis')):
+            row=row|{'analysis':later,'reasons':[r for r in row.get('reasons') or [] if r!=(row.get('analysis') or {}).get('reason')]+[later['reason']]}
         output.append(paper|row)
     return output
 

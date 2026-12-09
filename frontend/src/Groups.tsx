@@ -1,6 +1,6 @@
 import PdfViewport,{type PdfView} from './PdfViewport';
 import {useEffect,useRef,useState} from 'react';
-import {api,safeUrl,type Paper} from './api';
+import {api,safeUrl,type Paper,apiBase} from './api';
 
 type Group={id:string;name:string};
 type Anchor={page:number;quote:string;hash:string};
@@ -59,7 +59,7 @@ export default function Groups({uid,open,target}:{target?:{group:string};uid:str
     setConnected(false);setOnline(0);follow.current=true;
     if(!gid)return;
     let live=true;
-    const source=new EventSource('/api/groups/'+gid+'/events');
+    const source=new EventSource(apiBase()+'/groups/'+gid+'/events');
     async function sync(){
       try{await refresh(gid);}catch(e){if(live){setInfo(undefined);setError((e as Error).message);void list();}}
     }
@@ -146,4 +146,4 @@ export default function Groups({uid,open,target}:{target?:{group:string};uid:str
     </section></div>}
   </section>;
 }
-function pathForFile(group:string,file:string){return '/api/groups/'+group+'/files/'+file;}
+function pathForFile(group:string,file:string){return apiBase()+'/groups/'+group+'/files/'+file;}

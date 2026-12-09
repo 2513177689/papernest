@@ -99,12 +99,19 @@ def get(table, key):
 
 
 def put(table, key, value):
+    put_many(table, [(key, value)])
+
+
+def put_many(table, items):
+    """一个事务写入多行：慢磁盘上每行单独提交会很慢。"""
     if table not in TABLES:
         raise ValueError('Unknown table')
     pk = 'key' if table == 'ai_cache' else 'paper_id' if table == 'zotero_map' else 'id'
+    rows = [(key, json.dumps(value, ensure_ascii=False)) for key, value in items]
+    if not rows:
+        return
     with connect() as c:
-        c.execute(f'INSERT INTO {table}({pk},data) VALUES (?,?) ON CONFLICT({pk}) DO UPDATE SET data=excluded.data',
-                  (key, json.dumps(value, ensure_ascii=False)))
+        c.executemany(f'INSERT INTO {table}({pk},data) VALUES (?,?) ON CONFLICT({pk}) DO UPDATE SET data=excluded.data', rows)
 
 
 def setting(key, default=None):

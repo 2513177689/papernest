@@ -12,8 +12,8 @@ PROVIDERS = [
     dict(id='custom',name='自定义兼容服务',base_url='',model='',protocol='chat',help='支持 OpenAI Chat / Responses、Claude 和 Gemini 格式；允许本机模型服务。',docs=''),
 ]
 
-DEFAULT_SETTINGS = dict(active_provider='deepseek',deep_provider='',daily_limit=5,lookback_days=7,
-    schedule_enabled=True,schedule_hour=8,timezone='Asia/Hong_Kong',auto_ai=False,
+DEFAULT_SETTINGS = dict(active_provider='deepseek',deep_provider='',daily_limit=10,lookback_days=7,
+    schedule_enabled=True,schedule_hour=8,timezone='Asia/Hong_Kong',auto_ai=False,auto_annotate=True,
     auto_translate=True,translate_provider='',translate_model='',deep_model='',run_mode='local',
     ai_candidates=10,daily_ai_calls=50,daily_token_limit=200000,
     embedding_enabled=False,embedding_url='https://api.openai.com/v1',embedding_model='text-embedding-3-small',
@@ -43,21 +43,38 @@ import json
 CLASSICS += json.loads(Path(__file__).with_name('classics.json').read_text(encoding='utf-8'))
 
 def seed():
+    """写入课程清单和经典与必读。只开一次数据库连接、在一个事务里写完：
+    每篇单独读写在慢磁盘（例如挂载的 Windows 盘）上要几分钟，嵌入模式下会卡住整个服务。"""
     from . import db
-    for c in COURSES:
-        if not db.get('courses',c['id']):
-            db.put('courses',c['id'],dict(c,status='未学习',saved=False,verified='2026-09-19'))
-    for p in CLASSICS:
-        key='arxiv-'+p['arxiv_id']
-        current=db.get('papers',key) or next((row for row in db.all_rows('papers') if row.get('arxiv_id')==p['arxiv_id']),None)
-        if current:
-            key=current['id']
-            current['tags']=list(dict.fromkeys(current.get('tags',[])+p['tags']))
-            if not current.get('classic') and not current.get('evidence'):
-                current.update(classic=True,curation=p['curation'],evidence=p['evidence'])
-            db.put('papers',key,current)
-        if not db.get('papers',key):
-            db.put('papers',key,dict(p,id=key,doi='',abstract='',source='人工精选',
-                url='https://arxiv.org/abs/'+p['arxiv_id'],pdf_url='https://arxiv.org/pdf/'+p['arxiv_id'],
-                pdf_file='',pdf_hash='',pages=[],versions=[],saved=False,status='未读',feedback='',collections=[],
-                classic=True,citations=0,created=db.now(),updated=db.now(),summary=None))
+    now = db.now()
+    with db.connect() as con:
+        courses = {r['id'] for r in con.execute('SELECT id FROM courses')}
+        papers = {r['id']: json.loads(r['data']) for r in con.execute('SELECT id,data FROM papers')}
+        by_arxiv = {}
+        for row in papers.values():
+            if row.get('arxiv_id'):
+                by_arxiv.setdefault(row['arxiv_id'], row)
+        writes = []
+        for c in COURSES:
+            if c['id'] not in courses:
+                writes.append(('courses', c['id'], dict(c, status='未学习', saved=False, verified='2026-09-19')))
+        for p in CLASSICS:
+            key = 'arxiv-' + p['arxiv_id']
+            current = papers.get(key) or by_arxiv.get(p['arxiv_id'])
+            if current:
+                before = json.dumps(current, sort_keys=True, ensure_ascii=False)
+                current['tags'] = list(dict.fromkeys(current.get('tags', []) + p['tags']))
+                if not current.get('classic') and not current.get('evidence'):
+                    current.update(classic=True, curation=p['curation'], evidence=p['evidence'])
+                if json.dumps(current, sort_keys=True, ensure_ascii=False) != before:
+                    writes.append(('papers', current['id'], current))
+                continue
+            row = dict(p, id=key, doi='', abstract='', source='人工精选',
+                url='https://arxiv.org/abs/' + p['arxiv_id'], pdf_url='https://arxiv.org/pdf/' + p['arxiv_id'],
+                pdf_file='', pdf_hash='', pages=[], versions=[], saved=False, status='未读', feedback='', collections=[],
+                classic=True, citations=0, created=now, updated=now, summary=None)
+            papers[key] = by_arxiv[p['arxiv_id']] = row
+            writes.append(('papers', key, row))
+        for table, key, value in writes:
+            con.execute(f'INSERT INTO {table}(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',
+                        (key, json.dumps(value, ensure_ascii=False)))

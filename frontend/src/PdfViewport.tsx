@@ -52,6 +52,71 @@ function lineBoxes(rects: Box[]): Box[] {
   return lines.sort((a,b)=>a.y-b.y || a.x-b.x);
 }
 
+/* 选区防跳（移植自 pdf.js 官方阅读器的 TextLayerBuilder）：文字层里的每段文字是绝对定位的 span，
+   拖选时指针一落到行间或栏间空白，浏览器就按 DOM 顺序把选区扩到很远，一下子选中大片区域。
+   做法是在文字层里放一个 .endOfContent（样式在 pdf_viewer.css 里），拖选时铺满整层，
+   并随时把它挪到选区正在变化的那一端旁边，这样选区最多只会扩到当前这一段文字。 */
+const textLayers = new Map<HTMLDivElement, HTMLDivElement>();
+let selectionGuard: AbortController | undefined;
+function resetLayer(end: HTMLDivElement, layer: HTMLDivElement) {
+  layer.append(end);
+  end.style.width = '';
+  end.style.height = '';
+  layer.classList.remove('selecting');
+}
+function guardSelection(layer: HTMLDivElement) {
+  const end = document.createElement('div');
+  end.className = 'endOfContent';
+  layer.append(end);
+  const down = () => layer.classList.add('selecting');
+  layer.addEventListener('mousedown', down);
+  textLayers.set(layer, end);
+  if (!selectionGuard) {
+    selectionGuard = new AbortController();
+    const {signal} = selectionGuard;
+    let pointerDown = false;
+    let previous: Range | undefined;
+    const resetAll = () => textLayers.forEach(resetLayer);
+    document.addEventListener('pointerdown', () => {pointerDown = true;}, {signal});
+    document.addEventListener('pointerup', () => {pointerDown = false; resetAll();}, {signal});
+    window.addEventListener('blur', () => {pointerDown = false; resetAll();}, {signal});
+    document.addEventListener('keyup', () => {if (!pointerDown) resetAll();}, {signal});
+    document.addEventListener('selectionchange', () => {
+      const selection = document.getSelection();
+      if (!selection || selection.rangeCount === 0) {resetAll(); return;}
+      const active = new Set<HTMLDivElement>();
+      for (let i = 0; i < selection.rangeCount; i++) {
+        const range = selection.getRangeAt(i);
+        for (const div of textLayers.keys()) if (!active.has(div) && range.intersectsNode(div)) active.add(div);
+      }
+      for (const [div, endDiv] of textLayers) {
+        if (active.has(div)) div.classList.add('selecting'); else resetLayer(endDiv, div);
+      }
+      if (/Firefox\//.test(navigator.userAgent)) return;  // Firefox 自己处理得好
+      const range = selection.getRangeAt(0);
+      const modifyStart = !!previous && (range.compareBoundaryPoints(Range.END_TO_END, previous) === 0 ||
+        range.compareBoundaryPoints(Range.START_TO_END, previous) === 0);
+      let anchor: Node | null = modifyStart ? range.startContainer : range.endContainer;
+      if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+      const holder = anchor instanceof Element ? anchor.parentElement : null;
+      const parent = holder?.closest<HTMLDivElement>('.textLayer');
+      const endDiv = parent ? textLayers.get(parent) : undefined;
+      if (holder && parent && endDiv && anchor) {
+        endDiv.style.width = parent.style.width;
+        endDiv.style.height = parent.style.height;
+        holder.insertBefore(endDiv, modifyStart ? anchor : anchor.nextSibling);
+      }
+      previous = range.cloneRange();
+    }, {signal});
+  }
+  return () => {
+    layer.removeEventListener('mousedown', down);
+    textLayers.delete(layer);
+    end.remove();
+    if (!textLayers.size) {selectionGuard?.abort(); selectionGuard = undefined;}
+  };
+}
+
 function PageCanvas({pdf, page, width}: {pdf: pdfjs.PDFDocumentProxy; page: number; width: number}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -60,6 +125,7 @@ function PageCanvas({pdf, page, width}: {pdf: pdfjs.PDFDocumentProxy; page: numb
     let disposed = false;
     let rendering: pdfjs.RenderTask | undefined;
     let textLayer: pdfjs.TextLayer | undefined;
+    let release: (() => void) | undefined;
     const image = canvas.current!;
     const text = layer.current!;
     setFailed(false);
@@ -89,12 +155,14 @@ function PageCanvas({pdf, page, width}: {pdf: pdfjs.PDFDocumentProxy; page: numb
       if (disposed) return;
       textLayer = new pdfjs.TextLayer({textContentSource: content, container: text, viewport});
       await textLayer.render();
+      if (!disposed) release = guardSelection(text);
     }
     render().catch(() => {if (!disposed) setFailed(true);});
     return () => {
       disposed = true;
       rendering?.cancel();
       textLayer?.cancel();
+      release?.();
     };
   }, [pdf, page, width]);
   return <><canvas ref={canvas}/><div ref={layer} className="textLayer"/>{failed && <p className="pdf-page-error">此页渲染失败，可切换文字阅读。</p>}</>;
