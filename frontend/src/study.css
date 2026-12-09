@@ -123,7 +123,10 @@
   box-sizing:border-box; background:color-mix(in srgb,var(--pn-accent) 13%,transparent); border:2px dashed var(--pn-accent-dark); border-radius:3px;
   mix-blend-mode:normal;
 }
-.study-excerpt { padding:7px 13px 11px; background:#fff; border-top:1px solid var(--pn-tint-3); z-index:1; flex:none; }
+.study-excerpt {
+  padding:7px 13px 11px; background:#fff; border-top:1px solid var(--pn-tint-3); z-index:1; flex:none;
+  max-height:min(52%, 380px); overflow:auto; overscroll-behavior:contain;
+}
 .study-excerpt header,.study-excerpt header strong { display:flex; align-items:center; gap:6px; font-size:13px; }
 .study-excerpt header { justify-content:space-between; color:var(--pn-accent-dark); }
 .study-excerpt header button { padding:3px; }
@@ -131,7 +134,11 @@
   margin:4px 0 7px; padding:4px 8px; border-left:2px solid var(--pn-muted-2); font-size:12px;
   max-height:62px; overflow:auto; overflow-wrap:anywhere;
 }
-.study-excerpt-actions { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; }
+/* 翻译、解释再长，“加入导图”这一行都钉在面板底部 */
+.study-excerpt-actions {
+  display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;
+  position:sticky; bottom:-11px; z-index:2; background:#fff; margin-top:6px; padding:7px 0 4px; border-top:1px solid var(--pn-tint-2);
+}
 .study-excerpt-actions .ink-palette { margin:3px 0; }
 .study-excerpt-actions select { max-width:48%; min-width:0; padding:5px; font-size:12px; }
 .study-excerpt-actions .primary { font-size:12px; padding:5px 9px; }
@@ -398,3 +405,12 @@
 .study-overview-item ul { grid-column:1/-1; list-style:none; margin:0; padding:0; display:grid; gap:5px; }
 .study-overview-item li { display:block; color:var(--pn-muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .study-overview-item li::before { content:""; display:inline-block; width:4px; height:4px; background:var(--node-accent,var(--pn-muted)); opacity:.6; margin:0 7px 2px 0; border-radius:50%; }
+
+/* 样例里没能自动下载的原文 */
+.study-missing { flex:none; margin:0; padding:6px 12px; border:1px solid #ebd9b5; border-radius:10px; background:#fff8ea; color:#7a5a1f; font-size:13px; }
+.study-missing summary { color:#7a5a1f; font-weight:600; }
+.study-missing p { margin:6px 0; font-size:12.5px; line-height:1.6; }
+.study-missing ul { margin:0 0 6px; padding:0; list-style:none; display:grid; gap:5px; }
+.study-missing li { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12.5px; }
+.study-missing li span { flex:1; min-width:200px; }
+.study-missing .button, .study-missing button { font-size:12px; padding:3px 10px; }

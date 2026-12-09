@@ -1,6 +1,6 @@
 import {SharePaper} from './Groups';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Download, GitBranch, Highlighter, Languages, LoaderCircle, NotebookPen, PanelRight, X} from 'lucide-react';
+import {ArrowLeft, BookOpen, ChevronLeft, ChevronRight, Download, GitBranch, Highlighter, Languages, LoaderCircle, Maximize2, Minimize2, NotebookPen, PanelRight, PanelRightClose, PanelRightOpen, X} from 'lucide-react';
 import {api, safeUrl,apiBase,hasFeature} from './api';
 import type {Note, Paper, Summary} from './api';
 import PdfViewport, {noteSegments} from './PdfViewport';
@@ -15,6 +15,8 @@ function Palette({value, change}:{value:string; change:(v:string)=>void}) {
     <button type="button" key={key} data-color={key} aria-label={label} title={label} aria-pressed={key===value} onClick={()=>change(key)}/>)}</div>;
 }
 const preferredTab = () => localStorage.getItem('papernest-reader-tab') === 'notes' ? 'notes' : 'summary';
+const PANEL_MIN = 260;
+const savedPanel = () => Math.max(PANEL_MIN, Number(localStorage.getItem('papernest-reader-panel')) || 380);
 const errorText = (error: unknown) => error instanceof Error ? error.message : '操作失败，请重试。';
 
 export default function Reader({id, directionId, initialNote, initialAnchor, autoTranslate = true, back, notify, courses, openStudy}: Props) {
@@ -39,7 +41,28 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
   const [activeNote, setActiveNote] = useState('');
   const [overlapping, setOverlapping] = useState<string[]>([]);
   const [panelOpen, setPanelOpen] = useState(Boolean(initialNote));
-  const [panelWidth, setPanelWidth] = useState(380);
+  const [panelWidth, setPanelWidth] = useState(savedPanel);
+  const [panelHidden, setPanelHidden] = useState(() => localStorage.getItem('papernest-reader-panel-hidden') === '1');
+  const [fullscreen, setFullscreen] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  /** 拖动分隔条调整侧栏宽度：PDF 区域最少留 28%，侧栏最少 260px */
+  function resizePanel(clientX: number) {
+    const box = grid.current?.getBoundingClientRect();
+    if (!box) return;
+    setPanelWidth(Math.round(Math.min(box.width * .72, Math.max(PANEL_MIN, box.right - clientX))));
+  }
+  useEffect(() => {localStorage.setItem('papernest-reader-panel', String(panelWidth));}, [panelWidth]);
+  useEffect(() => {localStorage.setItem('papernest-reader-panel-hidden', panelHidden ? '1' : '0');}, [panelHidden]);
+  useEffect(() => {
+    const change = () => setFullscreen(document.fullscreenElement === shell.current);
+    document.addEventListener('fullscreenchange', change);
+    return () => document.removeEventListener('fullscreenchange', change);
+  }, []);
+  function toggleFullscreen() {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void shell.current?.requestFullscreen?.().catch(() => setError('浏览器不允许全屏，可以按 F11。'));
+  }
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<Summary>();
   const [relations, setRelations] = useState(false);
@@ -243,7 +266,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
   const matchingNotes = notes.filter(n => n.file_hash === paper.pdf_hash);
   const sortedNotes = [...notes].sort((a, b) => a.page - b.page || (noteSegments(a)[0]?.rects[0]?.y ?? 0) - (noteSegments(b)[0]?.rects[0]?.y ?? 0));
   const shownTranslation = selection && translation?.key === selectionKey(selection) ? translation : undefined;
-  return <div className="reader">
+  return <div className="reader" ref={shell}>
     <header className="reader-heading">
       <button className="icon-button" onClick={back} aria-label="返回"><ArrowLeft size={19}/></button>
       <div><h2 title={paper.title}>{paper.title}</h2></div>
@@ -259,9 +282,13 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
         <button className="icon-button" disabled={!count || page >= count} onClick={() => navigate(page + 1)} aria-label="下一页"><ChevronRight size={16}/></button>
         <select aria-label="缩放比例" value={zoom} onChange={e => setZoom(Number(e.target.value))}>
           <option value={1}>适应宽度</option><option value={.8}>80%</option><option value={1.25}>125%</option><option value={1.5}>150%</option>
+          <option value={1.75}>175%</option><option value={2}>200%</option>
         </select>
         <button onClick={() => {setTextMode(!textMode); updateSelection(null);}}>{textMode ? 'PDF 原文' : '文字阅读'}</button>
         <button className="mobile-panel" onClick={() => {setPanelOpen(!panelOpen); updateSelection(null);}}><PanelRight size={15}/>阅读侧栏</button>
+        <button className="desktop-panel" aria-pressed={panelHidden} onClick={() => setPanelHidden(!panelHidden)} title={panelHidden ? '显示 AI 解读、问答和笔记' : '收起侧栏，PDF 占满宽度'}>
+          {panelHidden ? <PanelRightOpen size={15}/> : <PanelRightClose size={15}/>}{panelHidden ? '展开侧栏' : '收起侧栏'}</button>
+        <button onClick={toggleFullscreen} title={fullscreen ? '退出全屏（Esc）' : '全屏阅读'}>{fullscreen ? <Minimize2 size={15}/> : <Maximize2 size={15}/>}{fullscreen ? '退出全屏' : '全屏'}</button>
       </div>
       <div className="row">
         <select aria-label="阅读状态" value={paper.status} onChange={e => action('status', async () => {
@@ -273,7 +300,7 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
       </div>
     </div>
     {error && <div className="alert" role="alert">{error}<button className="icon-button" onClick={() => setError('')} aria-label="关闭提示"><X size={16}/></button></div>}
-    <div className="reading-grid" style={{'--reader-panel-width':panelWidth + 'px'} as React.CSSProperties}>
+    <div ref={grid} className={'reading-grid' + (panelHidden ? ' panel-hidden' : '')} style={{'--reader-panel-width':panelWidth + 'px'} as React.CSSProperties}>
       <section className="document-pane">
         <div className="row pdf-search">
           <input placeholder="搜索全文关键词" aria-label="搜索全文关键词" value={find} onChange={e => setFind(e.target.value)}/>
@@ -300,11 +327,19 @@ export default function Reader({id, directionId, initialNote, initialAnchor, aut
         {paper.scanned && <div className="caption muted">此文件缺少可选文字，需要先 OCR。</div>}
         {paper.pdf_version && paper.version !== paper.pdf_version && <div className="caption muted">本地 PDF 与最新元数据版本不同。</div>}
       </section>
+      <div className="reader-divider" role="separator" aria-orientation="vertical" aria-label="拖动调整 PDF 和侧栏的宽度，双击恢复默认" tabIndex={0}
+        aria-valuenow={panelWidth} aria-valuemin={PANEL_MIN} title="拖动调整宽度，双击恢复默认"
+        onPointerDown={e => {if (e.button === 0) {e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.classList.add('dragging');}}}
+        onPointerMove={e => {if (e.currentTarget.hasPointerCapture(e.pointerId)) resizePanel(e.clientX);}}
+        onPointerUp={e => e.currentTarget.classList.remove('dragging')} onLostPointerCapture={e => e.currentTarget.classList.remove('dragging')}
+        onDoubleClick={() => setPanelWidth(380)}
+        onKeyDown={e => {if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {e.preventDefault();
+          const box = grid.current?.getBoundingClientRect();
+          setPanelWidth(width => Math.round(Math.min((box?.width ?? 1200) * .72, Math.max(PANEL_MIN, width + (e.key === 'ArrowLeft' ? 32 : -32)))));}}}/>
       <aside className={'assistant-pane' + (panelOpen ? ' mobile-open' : '')} aria-label="阅读侧栏">
         <div className="panel-toolbar">
           <div className="tabs">{[['summary','AI 解读'],['chat','问答'],['notes','笔记 ' + notes.length],['mindmap','思维导图']].map(([key,label]) =>
             <button key={key} className={tab === key ? 'active' : ''} onClick={() => chooseTab(key)}>{label}</button>)}</div>
-          <label className="reader-panel-size"><input type="range" min="305" max="580" value={panelWidth} onChange={e => setPanelWidth(Number(e.target.value))} aria-label="侧栏宽度"/></label>
           <button className="icon-button mobile-panel" aria-label="关闭阅读侧栏" onClick={() => setPanelOpen(false)}><X size={16}/></button>
         </div>
         <div className="assistant-content" ref={side} tabIndex={0} aria-label="阅读侧栏内容">

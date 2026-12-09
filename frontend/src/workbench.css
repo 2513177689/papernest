@@ -22,7 +22,17 @@
 .reader-bar .row { gap:6px; }
 .page-number { display:flex; align-items:center; gap:5px; }
 .page-number input { width:3.6em; text-align:center; padding:5px; }
-.reading-grid { display:grid; grid-template-columns:minmax(0, 1fr) min(var(--reader-panel-width, 380px), 45%); align-items:stretch; flex:1; min-height:0; gap:12px; }
+.reading-grid { display:grid; grid-template-columns:minmax(0, 1fr) 12px min(var(--reader-panel-width, 380px), 72%); align-items:stretch; flex:1; min-height:0; gap:0; }
+.reading-grid.panel-hidden { grid-template-columns:minmax(0, 1fr); }
+.reading-grid.panel-hidden>.reader-divider, .reading-grid.panel-hidden>.assistant-pane:not(.mobile-open) { display:none; }
+/* PDF 和侧栏之间的分隔条：拖动调宽度 */
+.reader-divider { position:relative; cursor:col-resize; touch-action:none; outline:none; }
+.reader-divider::after { content:''; position:absolute; top:50%; left:50%; width:4px; height:44px; transform:translate(-50%,-50%); border-radius:4px; background:var(--pn-tint-3); transition:background .15s, height .15s; }
+.reader-divider:hover::after, .reader-divider:focus-visible::after, .reader-divider.dragging::after { background:var(--pn-accent); height:72px; }
+.reader-divider.dragging { cursor:col-resize; }
+.reader:fullscreen { background:var(--pn-bg); padding:12px 16px; overflow:hidden; }
+.reader:fullscreen .reader-heading h2 { font-size:16px; }
+.desktop-panel { display:inline-flex; }
 .document-pane { display:flex; flex-direction:column; min-height:0; gap:7px; }
 .pdf-search { flex:none; margin:0; flex-wrap:nowrap; gap:7px; }
 .pdf-search input { flex:1; min-width:60px; }
@@ -130,7 +140,7 @@
   .reading-grid>.assistant-pane.mobile-open {
     display:flex; position:fixed; z-index:25; bottom:6px; left:6px; right:6px; height:min(58dvh, 530px); box-shadow:0 8px 25px color-mix(in srgb,var(--pn-accent-ink) 27%,transparent);
   }
-  .reader-panel-size { display:none; }
+  .reader-panel-size, .reader-divider, .desktop-panel { display:none; }
 }
 
 /* Shared reading surfaces and annotation inks */

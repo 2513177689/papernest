@@ -152,8 +152,12 @@ def test_daily_job_retains_partial_source_errors(monkeypatch):
     async def good(*args,**kwargs):return [sources.make_paper(title='Retrieval methods for reliable evidence',source='arXiv',published=ai.today())],500
     async def bad(*args,**kwargs):raise ValueError('Source unavailable')
     monkeypatch.setattr(sources,'fetch_arxiv',good);monkeypatch.setattr(sources,'fetch_openalex',bad)
+    annotated=[]
+    async def annotate(direction,papers,progress=None):annotated.extend(p['id'] for p in papers);return {},''
+    monkeypatch.setattr(recommend,'annotate',annotate)  # 别让别的测试留下的假密钥去请求真实接口
     job=new_job('每日更新',d['id']);asyncio.run(run_job(job));saved=db.get('jobs',job['id'])
     assert saved['status']=='done' and saved['added']==1 and len(saved['warnings'])==2
+    assert len(annotated)==1  # 新抓到的论文会自动翻译、写推荐理由
     with db.connect() as c:c.execute('DELETE FROM directions WHERE id=?',(d['id'],))
 
 

@@ -68,15 +68,25 @@ def test_host_provided_llm():
         c = TestClient(host)
         u = {'x-user': 'carol', 'x-hub-token': 'host-token'}
         boot = c.get('/api/pn/bootstrap', headers=u).json()
-        assert boot['host_llm'] == {'name': '测试平台', 'model': 'm-1', 'available': True}
-        assert [p['id'] for p in boot['providers']] == ['host'] and 'key' not in boot['providers'][0]
+        assert boot['host_llm'] == {'name': '测试平台', 'model': 'm-1', 'default_model': 'm-1', 'available': True}
+        assert boot['settings']['active_provider'] == 'host'  # 默认用宿主的模型
+        assert boot['providers'][0]['id'] == 'host' and 'key' not in boot['providers'][0] and len(boot['providers']) > 1
         assert c.post('/api/pn/providers/host/reveal', headers=u).status_code == 400  # 宿主的密钥不外露
-        assert c.put('/api/pn/providers/deepseek', headers=u, json={'api_key': 'x'}).status_code == 400
+        # 用户也可以给自己配别的服务商（自己的密钥）
+        assert c.put('/api/pn/providers/deepseek', headers=u, json={'api_key': 'sk-own'}).status_code == 200
+        assert next(p for p in c.get('/api/pn/settings', headers=u).json()['providers'] if p['id'] == 'deepseek')['has_key']
+        assert c.put('/api/pn/providers/host', headers=u, json={'model': 'bad model;'}).status_code == 400
         ai.httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw)
         r = c.post('/api/pn/providers/host/test', headers=u)
         assert r.status_code == 200 and r.json()['model'] == 'm-1', r.text
         url, auth, body = calls[-1]
         assert url == 'https://llm.example.com/v1/chat/completions' and auth == 'Bearer sk-host' and '"model":"m-1"' in body
+        # 在宿主接口上换一个模型：地址和密钥不变
+        assert c.put('/api/pn/providers/host', headers=u, json={'model': 'm-2'}).status_code == 200
+        assert c.post('/api/pn/providers/host/test', headers=u).json()['model'] == 'm-2'
+        assert calls[-1][1] == 'Bearer sk-host' and '"model":"m-2"' in calls[-1][2]
+        assert c.get('/api/pn/settings', headers=u).json()['host_llm']['model'] == 'm-2'
+        c.put('/api/pn/providers/host', headers=u, json={'model': 'm-1'})  # 选回默认
         # 宿主没配模型：给出明确提示而不是去读用户设置
         create_module(identity=identity, prefix='/api/pn', features={'library', 'settings'}, llm={'name': '测试平台'})
         r = c.post('/api/pn/providers/host/test', headers=u)

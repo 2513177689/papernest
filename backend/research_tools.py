@@ -147,8 +147,8 @@ async def openalex(path='', params=None):
 
 def graph_node(work):
     paper = sources.from_openalex(work)
-    return {key: paper[key] for key in ('title','authors','abstract','published','url','doi','openalex_id')} | {
-        'id': work_id(work['id']), 'local_id':'',
+    return {key: paper[key] for key in ('title','authors','abstract','published','url','doi','openalex_id','venue','citations')} | {
+        'id': work_id(work['id']), 'local_id':'', 'year': work.get('publication_year') or int((paper['published'] or '0')[:4] or 0),
     }
 
 
@@ -190,7 +190,7 @@ async def resolve_work(paper):
 async def relations(paper, target='', refresh=False):
     if target and not work_id(target):
         raise ValueError('OpenAlex 记录编号无效。')
-    cache_key = hashlib.sha256((paper['id']+'|'+target).encode()).hexdigest()
+    cache_key = hashlib.sha256((paper['id']+'|'+target+'|v2').encode()).hexdigest()
     cached = db.get('relation_cache',cache_key)
     if cached and not refresh and datetime.fromisoformat(cached['fetched']) + timedelta(days=3) > datetime.now(timezone.utc):
         link_local(cached['nodes'])
@@ -202,18 +202,23 @@ async def relations(paper, target='', refresh=False):
         root = graph_node(center)
         refs = [work_id(v) for v in center.get('referenced_works', [])]
         related = [work_id(v) for v in center.get('related_works', [])]
-        ids = list(dict.fromkeys(v for v in refs[:16]+related[:10] if v))
+        ids = list(dict.fromkeys(v for v in refs[:40]+related[:10] if v))[:50]  # OpenAlex 一次最多按 50 个编号查
         async def outgoing():
             return (await openalex(params={'filter':'openalex_id:'+'|'.join(ids),'per-page':len(ids)})).get('results',[]) if ids else []
-        async def incoming():
-            return await openalex(params={'filter':'cites:'+root['id'],'per-page':16,'sort':'publication_date:desc'})
+        async def incoming():  # 引用本文的论文：按被引次数取最有影响的
+            return await openalex(params={'filter':'cites:'+root['id'],'per-page':24,'sort':'cited_by_count:desc'})
         outgoing_data, incoming_data = await asyncio.gather(outgoing(),incoming())
+        works = {work_id(w['id']): w for w in outgoing_data + incoming_data.get('results',[])}
         upstream = {work_id(w['id']):graph_node(w) for w in outgoing_data}
         downstream = {work_id(w['id']):graph_node(w) for w in incoming_data.get('results',[])}
         nodes = {root['id']:root} | upstream | downstream
-        edges = [{'from':root['id'],'to':wid,'kind':'references'} for wid in refs[:16] if wid in upstream]
+        edges = [{'from':root['id'],'to':wid,'kind':'references'} for wid in refs if wid in upstream]
         edges += [{'from':wid,'to':root['id'],'kind':'cited_by'} for wid in downstream]
-        edges += [{'from':root['id'],'to':wid,'kind':'related'} for wid in related[:10] if wid in upstream]
+        edges += [{'from':root['id'],'to':wid,'kind':'related'} for wid in related[:10] if wid in upstream and wid not in refs]
+        # 周边论文之间的引用：哪些参考文献也被后来的工作引用，构成真正的网络
+        edges += [{'from':wid,'to':cited,'kind':'links'} for wid, work in works.items()
+                  for cited in dict.fromkeys(work_id(v) for v in work.get('referenced_works', []))
+                  if cited in nodes and cited != wid and cited != root['id'] and wid != root['id']]
         result = dict(center=root['id'], nodes=list(nodes.values()), edges=edges, fetched=db.now(),
                       totals={'references':len(refs),'cited_by':incoming_data.get('meta',{}).get('count',len(downstream)),'related':len(related)})
         db.put('relation_cache', cache_key, result)

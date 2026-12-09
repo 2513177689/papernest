@@ -12,7 +12,8 @@ from .security import decrypt,encrypt,public_url
 
 _budget_lock=asyncio.Lock()
 # 嵌入宿主平台时由宿主统一提供的模型：{name, base_url, api_key, model, protocol}。
-# 设置后所有 AI 功能都用它，各用户的服务商与密钥设置停用；None 表示独立运行，沿用原来的按用户配置。
+# 设置后它作为默认服务商（id 为 host）：用户可以换用宿主接口上的其他模型，也可以给某项任务改用自己的服务商和密钥。
+# None 表示独立运行，沿用原来的按用户配置。
 HOST=None
 
 
@@ -24,35 +25,47 @@ def configure_host_llm(config):
 def host_public():
     """给前端看的宿主模型信息（不含密钥）；独立运行时为 None。"""
     if HOST is None:return None
-    return {'name':HOST.get('name') or '宿主平台','model':HOST.get('model',''),
+    return {'name':HOST.get('name') or '宿主平台','model':_host_provider()['model'],'default_model':HOST.get('model',''),
             'available':bool(HOST.get('base_url') and HOST.get('api_key') and HOST.get('model'))}
 
 
 def _host_provider():
-    return {'id':'host','name':HOST.get('name') or '宿主平台','base_url':HOST.get('base_url',''),'model':HOST.get('model',''),
-            'protocol':HOST.get('protocol') or 'chat','key':'','help':'由宿主平台统一配置。','docs':''}
+    chosen=db.setting('provider:host',{}).get('model','')  # 用户在宿主接口上另选的模型
+    return {'id':'host','name':HOST.get('name') or '宿主平台','base_url':HOST.get('base_url',''),
+            'model':chosen or HOST.get('model',''),'default_model':HOST.get('model',''),
+            'protocol':HOST.get('protocol') or 'chat','key':'','help':'由宿主平台统一配置，不需要填写密钥。','docs':''}
 
 
 def settings():
-    return DEFAULT_SETTINGS | db.setting('general',{})
+    defaults=DEFAULT_SETTINGS|({'active_provider':'host'} if HOST is not None else {})
+    return defaults | db.setting('general',{})
 
 
 def provider(pid=None):
-    if HOST is not None:return _host_provider()
     pid=pid or settings()['active_provider']
+    if pid=='host':
+        if HOST is None:raise ValueError('未知模型服务商。')
+        return _host_provider()
     preset=next((x for x in PROVIDERS if x['id']==pid),None)
     if not preset: raise ValueError('未知模型服务商。')
     return preset | db.setting('provider:'+pid,{})
 
 
 def public_providers():
+    own=[dict((k,v) for k,v in provider(p['id']).items() if k!='key') | {'has_key':bool(provider(p['id']).get('key'))} for p in PROVIDERS]
     if HOST is not None:
-        return [{k:v for k,v in _host_provider().items() if k!='key'} | {'has_key':bool(HOST.get('api_key'))}]
-    return [dict((k,v) for k,v in provider(p['id']).items() if k!='key') | {'has_key':bool(provider(p['id']).get('key'))} for p in PROVIDERS]
+        return [{k:v for k,v in _host_provider().items() if k!='key'} | {'has_key':bool(HOST.get('api_key')),'host':True}] + own
+    return own
 
 
 def save_provider(pid,values):
-    if HOST is not None:raise ValueError('模型由宿主平台统一配置，这里不能修改。')
+    if pid=='host':
+        if HOST is None:raise ValueError('未知模型服务商。')
+        model=str(values.get('model') or '').strip()
+        if model==HOST.get('model',''):model=''
+        if len(model)>100 or (model and not re.fullmatch(r'[\w.:/@+-]+',model)):raise ValueError('模型名称无效。')
+        db.set_setting('provider:host',{'model':model})  # 只能换模型；地址和密钥归宿主管理
+        return
     p=provider(pid)
     for field in ['base_url','model','protocol','workspace','input_price','output_price']:
         if field in values: p[field]=values[field]
@@ -64,10 +77,8 @@ def save_provider(pid,values):
 
 
 def task_provider(task, pid=None, model=None):
-    if HOST is not None:
-        return _host_provider()
     config = settings()
-    if task in {'translate', 'abstract_zh'}:
+    if task in {'translate', 'abstract_zh', 'annotate'}:
         pid = pid or config.get('translate_provider')
         model = model or config.get('translate_model')
     elif task in {'deep', 'mindmap'}:
@@ -77,20 +88,32 @@ def task_provider(task, pid=None, model=None):
     return option | {'model': model or option['model']}
 
 
+def available(task='summary'):
+    """这项任务有没有能用的模型（不发请求）：没配好时后台任务直接跳过，不算出错。"""
+    try:p=task_provider(task)
+    except ValueError:return False
+    key=HOST.get('api_key','') if p['id']=='host' else p.get('key','') or (p['id']=='custom')
+    return bool(key and p.get('base_url') and p.get('model'))
+
+
 async def list_models(pid, draft):
-    if HOST is not None:
-        raise ValueError('模型由宿主平台统一配置。')
     saved = provider(pid)
-    base = str(draft.get('base_url') or saved['base_url']).rstrip('/')
-    protocol = draft.get('protocol') or saved['protocol']
-    key = str(draft.get('api_key') or '').strip()
-    if not key and base == saved['base_url'].rstrip('/'):
-        key = decrypt(saved.get('key', ''))
-    if not key and pid != 'custom':
-        raise ValueError('请先填写或保存此接口的 API Key。')
+    if pid == 'host':  # 宿主接口：地址和密钥都用宿主的，不接受草稿里的值
+        base, protocol, key = saved['base_url'].rstrip('/'), saved['protocol'], HOST.get('api_key', '')
+        if not (base and key):
+            raise ValueError(f"{saved['name']}还没有配置大模型。")
+    else:
+        base = str(draft.get('base_url') or saved['base_url']).rstrip('/')
+        protocol = draft.get('protocol') or saved['protocol']
+        key = str(draft.get('api_key') or '').strip()
+        if not key and base == saved['base_url'].rstrip('/'):
+            key = decrypt(saved.get('key', ''))
+        if not key and pid != 'custom':
+            raise ValueError('请先填写或保存此接口的 API Key。')
     if protocol not in {'chat', 'responses', 'anthropic', 'gemini'}:
         raise ValueError('不支持的接口协议。')
-    await asyncio.to_thread(public_url, base, pid == 'custom')
+    if pid != 'host':
+        await asyncio.to_thread(public_url, base, pid == 'custom')
     headers = {'Authorization': 'Bearer ' + key} if key else {}
     if protocol == 'anthropic':
         headers = {'x-api-key': key, 'anthropic-version': '2023-06-01'}
@@ -163,21 +186,21 @@ def api_error(status):
 
 async def generate(system,prompt,task='summary',pid=None,cache=True,model=None,validate=None):
     p=task_provider(task,pid,model)
-    if HOST is not None:
+    if p['id']=='host':
         key=HOST.get('api_key','')
         if not (key and p['base_url'] and p['model']):raise ValueError(f"{p['name']}还没有配置大模型，请联系管理员。")
     else:
         key=decrypt(p.get('key',''))
         if not key and p['id']!='custom': raise ValueError('请先在“模型与设置”中保存 API Key 并测试连接。')
         if not p['base_url'] or not p['model']: raise ValueError('请配置接口地址和模型名称。')
-    if HOST is None:  # 用户填写的地址要防 SSRF；宿主的地址由宿主管理员配置，不在此检查
+        # 用户填写的地址要防 SSRF；宿主的地址由宿主管理员配置，不在此检查
         await asyncio.to_thread(public_url,p['base_url'],p['id']=='custom')
     fingerprint=json.dumps([p['id'],p['base_url'],p['model'],p['protocol'],system,prompt,'v1'],ensure_ascii=False)
     cache_key=hashlib.sha256(fingerprint.encode()).hexdigest()
     if cache:
         previous=db.get('ai_cache',cache_key)
         if previous:return previous | {'cached':True}
-    limit=6000 if task in {'deep','question','mindmap'} else 1500 if task=='translate' else 3000
+    limit=6000 if task in {'deep','question','mindmap','annotate'} else 1500 if task=='translate' else 3000
     headers={'Content-Type':'application/json'}
     if key:headers['Authorization']='Bearer '+key
     base=p['base_url'].rstrip('/')

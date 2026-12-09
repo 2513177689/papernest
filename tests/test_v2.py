@@ -146,6 +146,41 @@ def test_study_example_installs_once_with_real_pdf_anchors(client, monkeypatch, 
     assert all(paper['id']!=paper_id for paper in client.get('/api/papers?view=library').json())
 
 
+def test_study_example_opens_without_blocked_papers_and_accepts_manual_upload(client, monkeypatch, tmp_path):
+    def pdf(text):
+        with pymupdf.open() as document:
+            document.new_page().insert_text((50,90),text)
+            return document.tobytes()
+    good, blocked = pdf('Open access excerpt.'), pdf('Publisher hosted excerpt.')
+    paper = lambda key, content: {'id':key,'label':key.upper(),'title':key+' paper','authors':['A'],'year':2025,'venue':'V',
+        'summary':'s','url':'https://example.org/'+key,'pdf_url':'https://example.org/'+key+'.pdf','sha256':hashlib.sha256(content).hexdigest()}
+    template = {'id':'partial','name':'Partial','description':'d','papers':[paper('open',good),paper('acm',blocked)],
+        'cards':[{'id':'root','title':'Root'},
+                 {'id':'a','title':'A','parent':'root','body':'From open','anchor':{'paper':'open','page':1,'find':'Open access excerpt.'}},
+                 {'id':'b','title':'B','parent':'root','body':'From publisher','anchor':{'paper':'acm','page':1,'find':'Publisher hosted excerpt.'}}]}
+    (tmp_path / 'partial.json').write_text(json.dumps(template),encoding='utf-8')
+    monkeypatch.setattr(study_examples,'CONTENT',tmp_path)
+
+    async def download(link, max_bytes=None):
+        if 'acm' in link:
+            raise ValueError('403')  # 出版方拒绝脚本下载
+        return good
+
+    monkeypatch.setattr(sources,'download_public',download)
+    board = client.post('/api/study-examples/partial').json()
+    assert [p['title'] for p in board['papers']] == ['open paper']
+    assert [m['id'] for m in board['missing']] == ['acm'] and board['missing'][0]['url'] == 'https://example.org/acm'
+    pending = next(c for c in board['cards'] if c['title'] == 'B')
+    assert pending['pending'] == 'acm' and pending['body'] == 'From publisher' and 'source' not in pending
+    wrong = client.post('/api/study-examples/partial/papers/acm', files={'file':('x.pdf', good, 'application/pdf')})
+    assert wrong.status_code == 400 and '版本' in wrong.json()['detail']
+    done = client.post('/api/study-examples/partial/papers/acm', files={'file':('acm.pdf', blocked, 'application/pdf')}).json()
+    assert done['missing'] == [] and [p['title'] for p in done['papers']] == ['open paper', 'acm paper']
+    card = next(c for c in done['cards'] if c['title'] == 'B')
+    assert card['source']['quote'] == 'Publisher hosted excerpt.' and card['body'] == '' and 'pending' not in card
+    assert client.post('/api/study-examples/partial').json()['missing'] == []
+
+
 def test_study_board_moves_branches_and_persists_sibling_order(client):
     board = client.post('/api/study-boards',json={'name':'Arrange evidence'}).json()
     url = '/api/study-boards/' + board['id']
@@ -242,6 +277,35 @@ def test_daily_failure_keeps_the_last_published_list(client, monkeypatch):
     assert daily_lists.latest(direction)['id']==old['id']
 
 
+def test_daily_papers_get_chinese_translation_and_reason_in_batches(client, monkeypatch):
+    from backend import daily_lists
+    direction={'id':'daily-zh','name':'检索增强','keywords':['retrieval'],'description':'','sources':['arxiv']}
+    db.put('directions',direction['id'],direction)
+    papers=[sources.make_paper(id=f'zh-{i}',title=f'Retrieval study {i}',abstract=f'We study retrieval {i}.',published=ai.today()) for i in range(6)]
+    for paper in papers:db.put('papers',paper['id'],paper)
+    calls=[]
+    async def model(system,prompt,task='summary',**kwargs):
+        calls.append(task)
+        count=prompt.count('标题：')
+        items=[{'i':i,'title_zh':f'检索研究 {i}','translation':'我们研究检索。','reason':'和检索增强直接相关','relevance':.8} for i in range(1,count+1)]
+        return {'text':'```json\n'+json.dumps({'items':items},ensure_ascii=False)+'\n```','model':'m','provider':'p'}
+    monkeypatch.setattr(ai,'generate',model)
+    first=client.post('/api/daily/annotate',json={'direction_id':direction['id'],'ids':[p['id'] for p in papers]}).json()
+    assert first['error']=='' and len(first['items'])==6 and calls==['annotate','annotate']  # 4 + 2 篇，两次请求
+    assert first['items']['zh-0']['title_zh']=='检索研究 1' and first['items']['zh-0']['reason']
+    again=client.post('/api/daily/annotate',json={'direction_id':direction['id'],'ids':['zh-0','zh-5']}).json()
+    assert len(again['items'])==2 and len(calls)==2  # 已有译文直接读缓存
+    daily_lists.publish(direction,ai.today(),daily_lists.configuration(direction),{p['id'] for p in papers},[{'source':'arxiv','ok':True}],[],set())
+    shown=client.get('/api/papers',params={'view':'today','direction_id':direction['id'],'mode':'all'}).json()
+    assert shown and all(p['analysis']['translation']=='我们研究检索。' for p in shown)
+    assert all(p['reasons'].count('和检索增强直接相关')==1 for p in shown)
+    async def broke(*args,**kwargs):raise ValueError('已达到今天的 AI 调用上限')
+    monkeypatch.setattr(ai,'generate',broke)
+    extra=sources.make_paper(id='zh-new',title='Another retrieval paper',abstract='New.',published=ai.today());db.put('papers',extra['id'],extra)
+    failed=client.post('/api/daily/annotate',json={'direction_id':direction['id'],'ids':['zh-new','zh-1']}).json()
+    assert '上限' in failed['error'] and list(failed['items'])==['zh-1']
+
+
 def test_mindmap_evidence_personal_edits_and_rerun(client, monkeypatch):
     paper=article(client)
     async def model(*args,**kwargs):
@@ -285,16 +349,20 @@ def test_graph_edges_and_cached_fallback(client, monkeypatch):
             return record('W91234')|{'referenced_works':['https://openalex.org/W91235'],
                                        'related_works':['https://openalex.org/W91235']}
         if params['filter'].startswith('cites:'):
-            return {'results':[record('W91236')],'meta':{'count':21}}
-        return {'results':[record('W91235')]}
+            assert params['sort']=='cited_by_count:desc'
+            return {'results':[record('W91236')|{'referenced_works':['https://openalex.org/W91235'],'cited_by_count':7,'publication_year':2024}],'meta':{'count':21}}
+        return {'results':[record('W91235')|{'cited_by_count':900,'publication_year':2017}]}
     monkeypatch.setattr(research_tools,'openalex',mock)
     url='/api/papers/'+paper['id']+'/relations'
     result=client.get(url)
     assert result.status_code==200
     graph=result.json()
     assert graph['totals']['cited_by']==21
+    # 同时是参考文献又“主题相近”的只算参考文献；引用本文的 W91236 也引用了 W91235，周边论文之间连成网络
     assert {(e['from'],e['to'],e['kind']) for e in graph['edges']}=={
-        ('W91234','W91235','references'),('W91236','W91234','cited_by'),('W91234','W91235','related')}
+        ('W91234','W91235','references'),('W91236','W91234','cited_by'),('W91236','W91235','links')}
+    nodes={n['id']:n for n in graph['nodes']}
+    assert nodes['W91235']['citations']==900 and nodes['W91235']['year']==2017 and nodes['W91236']['year']==2024
     async def unavailable(*args,**kwargs):
         raise ValueError('offline')
     monkeypatch.setattr(research_tools,'openalex',unavailable)

@@ -13,7 +13,7 @@ PROVIDERS = [
 ]
 
 DEFAULT_SETTINGS = dict(active_provider='deepseek',deep_provider='',daily_limit=5,lookback_days=7,
-    schedule_enabled=True,schedule_hour=8,timezone='Asia/Hong_Kong',auto_ai=False,
+    schedule_enabled=True,schedule_hour=8,timezone='Asia/Hong_Kong',auto_ai=False,auto_annotate=True,
     auto_translate=True,translate_provider='',translate_model='',deep_model='',run_mode='local',
     ai_candidates=10,daily_ai_calls=50,daily_token_limit=200000,
     embedding_enabled=False,embedding_url='https://api.openai.com/v1',embedding_model='text-embedding-3-small',

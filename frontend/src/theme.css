@@ -115,7 +115,16 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
 .pn-subnav-group em { font-style: normal; font-size: 11px; background: var(--pn-tint-1); border-radius: 999px; padding: 0 6px; }
 .pn-subnav .direction-picker { flex-shrink: 0; max-width: 200px; }
 .pn-embedded.is-reading .main, .pn-embedded.study-focused .main { padding-top: 0; }
-.app-shell.pn-embedded.study-focused { height: calc(100dvh - var(--pn-host-top, 0px)); }
+/* 专题学习嵌入时：子导航 + 工作区一起放进宿主给的高度，工作区占剩下的部分。
+   以前工作区自己是 100dvh，加上子导航就超出屏幕，摘录面板底部的“加入导图”被挤到屏幕外。 */
+.app-shell.pn-embedded.study-focused {
+  display: flex; flex-direction: column; overflow: hidden;
+  height: calc(100dvh - var(--pn-host-top, 0px) - var(--pn-host-bottom, 0px));
+}
+.app-shell.pn-embedded.study-focused > .workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pn-embedded.study-focused .pn-subnav { flex: none; margin-bottom: 8px; }
+.pn-embedded.study-focused .study-workspace-main { flex: 1; min-height: 0; padding-bottom: 0; }
+.pn-embedded.study-focused .study-workspace { height: 100%; }
 /* 阅读页嵌入时也要有确定的高度：PDF 区域在自己内部滚动，阅读器才只渲染可见的几页。
    没有这一条时 PDF 区域会被撑成“所有页之和”那么高：滚轮被外层吃掉，所有页面同时渲染，CPU 占满。
    宿主用 --pn-host-top / --pn-host-bottom 告诉 PaperNest 上下各被占用了多少（顶部留白、底部导航栏等）。 */
@@ -132,3 +141,92 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
   .page-heading h1 { font-size: 24px; }
   .nav-item.active::before { display: none; }
 }
+
+/* ---------- 论文卡片：中文标题、中文摘要 / AI 概览、推荐理由 ---------- */
+.paper-title-zh { margin: -2px 0 8px; font-size: 14.5px; color: var(--pn-muted); line-height: 1.55; }
+.paper-text { margin-bottom: 12px; }
+.paper-text-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.paper-text-head > span { font-size: 11.5px; font-weight: 600; letter-spacing: .5px; padding: 1px 8px; border-radius: 999px;
+  color: var(--pn-accent-dark); background: color-mix(in srgb, var(--pn-accent) 10%, transparent); }
+.paper-text-head > span.plain { color: var(--pn-muted); background: var(--pn-tint-1); }
+.paper-text-head .text-button { font-size: 12px; padding: 0 4px; }
+.paper-text .paper-abstract {
+  display: block; -webkit-line-clamp: unset; white-space: normal; margin-bottom: 0;
+  max-height: 7.6em; overflow: hidden; color: var(--pn-ink); font-size: 14px; line-height: 1.8;
+  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent);
+}
+.paper-text .paper-abstract.open { max-height: none; -webkit-mask-image: none; mask-image: none; }
+.paper-text .reading-markdown { font-size: inherit; line-height: inherit; margin: 0; }
+.paper-text .reading-markdown p { margin: 0 0 .35em; }
+.paper-text .reading-markdown strong { color: var(--pn-accent-ink); font-weight: 650; }
+.paper-text .reading-markdown h1, .paper-text .reading-markdown h2, .paper-text .reading-markdown h3 { font-size: 1em; margin: .3em 0 .1em; }
+.paper-text .reading-markdown ul, .paper-text .reading-markdown ol { margin: .2em 0; padding-left: 1.3em; }
+.paper-text .paper-more { font-size: 12px; padding: 2px 0; }
+.reason p { margin: 0; line-height: 1.7; }
+.reason p + p { margin-top: 4px; }
+.reason p > span { font-weight: 600; margin-right: 10px; color: var(--pn-accent-dark); }
+.reason .reason-ai { color: var(--pn-ink); }
+.reason .reason-rules { font-size: 12px; }
+.reason .reason-rules > span { color: var(--pn-muted); }
+.annotate-status { display: flex; align-items: center; gap: 6px; color: var(--pn-muted); margin: -4px 0 12px; }
+.annotate-status.warn { color: #976f3b; }
+
+/* ---------- 文献图谱：横轴年份、纵轴被引次数 ---------- */
+.lit-dialog { --lit-ref: #3567b0; --lit-cite: #d2742a; --lit-rel: #8657c4; --lit-center: var(--pn-accent-ink); }
+.lit-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lit-toolbar .row { gap: 6px; }
+.lit-toolbar button { font-size: 12.5px; padding: 5px 10px; }
+.lit-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.lit-chip { border-radius: 999px; gap: 6px; background: #fff; }
+.lit-chip i, .lit-list-head i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; background: currentColor; }
+.lit-chip.references, .lit-list-head.references, .lit-tag.references { color: var(--lit-ref); }
+.lit-chip.cited_by, .lit-list-head.cited_by, .lit-tag.cited_by { color: var(--lit-cite); }
+.lit-chip.related, .lit-list-head.related, .lit-tag.related { color: var(--lit-rel); }
+.lit-chip[aria-pressed=false] { color: var(--pn-muted-2); background: var(--pn-tint-1); text-decoration: line-through; }
+.lit-chip b { font-weight: 650; color: var(--pn-ink); }
+.lit-chip small { color: var(--pn-muted); }
+.lit-seg { display: inline-flex; border: 1px solid var(--pn-tint-2); border-radius: 9px; padding: 2px; background: #fff; }
+.lit-seg button { border: 0; border-radius: 7px; padding: 4px 9px; gap: 4px; background: transparent; color: var(--pn-muted); }
+.lit-seg button[aria-pressed=true] { background: var(--pn-tint-1); color: var(--pn-accent-dark); font-weight: 600; }
+.lit-zoom { font-size: 12px; color: var(--pn-muted); display: inline-flex; align-items: center; gap: 4px; }
+.lit-zoom input { width: 90px; padding: 0; accent-color: var(--pn-accent); }
+.lit-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, .36fr); gap: 12px; min-height: 0; }
+.lit-canvas { overflow: auto; height: min(64dvh, 640px); min-height: 300px; background: #fff; border: 1px solid var(--pn-tint-2); border-radius: 12px; outline: none; }
+.lit-canvas svg { display: block; min-width: 100%; height: auto; }
+.lit-axis line { stroke: var(--pn-tint-2); stroke-width: 1; }
+.lit-axis text { fill: var(--pn-muted-2); font-size: 11px; }
+.lit-axis .lit-axis-title { fill: var(--pn-muted); font-size: 11.5px; font-weight: 600; }
+.lit-edge { stroke-width: 1; opacity: .16; }
+.lit-edge.references { stroke: var(--lit-ref); }
+.lit-edge.cited_by { stroke: var(--lit-cite); }
+.lit-edge.related { stroke: var(--lit-rel); stroke-dasharray: 3 4; }
+.lit-edge.links { stroke: var(--pn-muted); }
+.lit-edge.lit { opacity: .75; stroke-width: 1.6; }
+.lit-node { cursor: pointer; outline: none; transition: opacity .15s; }
+.lit-node circle { stroke: #fff; stroke-width: 1.5; }
+.lit-node.references circle { fill: var(--lit-ref); }
+.lit-node.cited_by circle { fill: var(--lit-cite); }
+.lit-node.related circle { fill: var(--lit-rel); }
+.lit-node.center circle { fill: var(--lit-center); stroke-width: 3; }
+.lit-node .lit-ring { fill: none !important; stroke: var(--pn-accent); stroke-width: 1.5; stroke-dasharray: 2 2; }
+.lit-node.selected circle:first-of-type, .lit-node:hover circle:first-of-type, .lit-node:focus-visible circle:first-of-type { stroke: var(--pn-ink); stroke-width: 2.5; }
+.lit-node.dim { opacity: .22; }
+.lit-node text { font-size: 11.5px; fill: var(--pn-ink); paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; pointer-events: none; }
+.lit-node.center text { font-weight: 700; }
+.lit-legend { margin: 6px 10px 8px; font-size: 11.5px; color: var(--pn-muted); }
+.lit-list { overflow: auto; height: min(64dvh, 640px); min-height: 300px; background: #fff; border: 1px solid var(--pn-tint-2); border-radius: 12px; padding: 6px 12px; }
+.lit-list-head { display: flex; align-items: center; gap: 6px; font-size: 14px; margin: 12px 0 4px; }
+.lit-list-head small { color: var(--pn-muted); font-weight: 400; font-size: 12px; }
+.lit-row { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; border-radius: 8px; padding: 6px 8px; background: transparent; }
+.lit-row:hover, .lit-row.on { background: var(--pn-tint-1); }
+.lit-row-title { font-size: 13.5px; color: var(--pn-ink); line-height: 1.45; }
+.lit-row-meta { font-size: 11.5px; color: var(--pn-muted); }
+.lit-details { max-height: min(64dvh, 640px); }
+.lit-tag { font-size: 11.5px; font-weight: 650; }
+.lit-tag.center { color: var(--lit-center); }
+.lit-facts { font-size: 12.5px; color: var(--pn-muted); }
+.lit-abstract { font-size: 13px; line-height: 1.7; max-height: 15em; overflow: auto; }
+.lit-details .row button, .lit-details .row .button { font-size: 12px; padding: 5px 9px; }
+@media (max-width: 760px) { .lit-layout { grid-template-columns: 1fr; } .lit-canvas, .lit-list { height: 46dvh; } }
+.show-more { display: flex; margin: 4px auto 18px; font-size: 13px; }
+.lit-axis .lit-pivot { stroke: var(--pn-muted-2); stroke-dasharray: 4 4; }

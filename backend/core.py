@@ -167,7 +167,7 @@ async def provider_put(pid:str,request:Request):
 
 @router.post('/providers/{pid}/reveal')
 async def provider_reveal(pid:str):
-    if ai.HOST is not None:raise ValueError('模型密钥由宿主平台保管，不在这里显示。')
+    if pid=='host':raise ValueError('模型密钥由宿主平台保管，不在这里显示。')
     return {'api_key':decrypt(ai.provider(pid).get('key',''))}
 
 
@@ -520,10 +520,21 @@ async def study_example_list():
 
 
 @router.post('/study-examples/{slug}')
-async def study_example_open(slug: str):
-    board = await study_examples.open_example(slug)
+async def study_example_open(slug: str, retry: bool = False):
+    board = await study_examples.open_example(slug, retry)
     if board is None:
         raise HTTPException(404,'专题样例不存在。')
+    return board
+
+
+@router.post('/study-examples/{slug}/papers/{paper_id}')
+async def study_example_upload(slug: str, paper_id: str, file: UploadFile = File(...)):
+    content = await file.read(80*1024*1024+1)
+    if len(content) > 80*1024*1024:
+        raise ValueError('PDF 不能超过 80 MB。')
+    board = await study_examples.upload(slug, paper_id, content)
+    if board is None:
+        raise HTTPException(404,'专题样例或论文不存在。')
     return board
 
 
@@ -711,6 +722,10 @@ async def run_job(job):
                     job['warnings']+=await recommend.refine(direction,update,lookup,related)
                 snapshot=daily_lists.publish(direction,day,signature,lookup,source_states,job['warnings'],related)
                 job.update(snapshot_id=snapshot['id'],fetched=fetched)
+                if config.get('auto_annotate') and ai.available('annotate'):  # 每日精选和全部候选：中文译文 + 推荐理由（最多 40 篇，其余打开时补）
+                    wanted=list(dict.fromkeys(row['id'] for key in ('recommended','all') for row in snapshot['lists'][key]))[:40]
+                    _,problem=await recommend.annotate(direction,[p for i in wanted if (p:=db.get('papers',i))],update)
+                    if problem:job['warnings'].append('部分论文还没有翻译：'+problem)
                 if config['run_mode']=='local':
                     await paper_search.refresh_subscriptions()
             job.update(status='done',finished=db.now())
@@ -718,6 +733,17 @@ async def run_job(job):
         except Exception as exc:
             job.update(status='failed',finished=db.now())
             update(str(exc) if isinstance(exc,ValueError) else '任务失败，请检查来源配置后重试。')
+
+
+@router.post('/daily/annotate')
+async def daily_annotate(request:Request):
+    """给当前清单里还没有中文译文的论文补上译文和推荐理由（一次最多 8 篇，前端分批请求）。"""
+    values=await request.json()
+    direction=direction_or_default(values.get('direction_id'))
+    if direction['id']=='none':raise ValueError('请先设置研究方向。')
+    ids=[i for i in values.get('ids',[]) if isinstance(i,str)][:8]
+    items,problem=await recommend.annotate(direction,[p for i in ids if (p:=db.get('papers',i))])
+    return {'items':items,'error':problem}
 
 
 @router.get('/daily/status')

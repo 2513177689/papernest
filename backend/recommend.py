@@ -1,4 +1,5 @@
 """Explainable retrieval: BM25 + optional embeddings/LLM, diversity at selection time."""
+import asyncio
 import json
 import math
 import re
@@ -121,6 +122,70 @@ def daily(direction,mode='recommended'):
     if mode=='all':return fresh
     if mode=='filtered':return [p for p in fresh if p['excluded'] or p['rank_score']<.18]
     return select_diverse([p for p in fresh if not p['excluded'] and p['rank_score']>=.18 and p.get('status')!='已读'],s['daily_limit'])
+
+
+ANNOTATE_BATCH=4
+
+
+def _annotation_items(text,count):
+    """Parse {"items":[{"i":1,"title_zh":..,"translation":..,"reason":..,"relevance":..}]}; ignore malformed rows."""
+    match=re.search(r'\{[\s\S]*\}',text)
+    try:data=json.loads(match.group(0) if match else text)
+    except ValueError:return {}
+    rows={}
+    for row in data.get('items',[]) if isinstance(data,dict) else []:
+        if not isinstance(row,dict):continue
+        try:i=int(row.get('i'));relevance=min(1,max(0,float(row.get('relevance',0))))
+        except (TypeError,ValueError):continue
+        title,translation,reason=(str(row.get(k) or '').strip() for k in ('title_zh','translation','reason'))
+        if 1<=i<=count and title and reason:
+            rows[i]={'title_zh':title[:300],'translation':translation[:4000],'reason':reason[:300],'relevance':relevance}
+    return rows
+
+
+async def annotate(direction,papers,progress=None):
+    """中文标题、摘要译文和一句话推荐理由（结合研究需求）。每 4 篇一次请求，结果存进推荐缓存，下次直接读取。
+    返回 ({paper_id: analysis}, 出错提示)。出错（额度用完、模型未配置）时停下，已完成的照常返回。"""
+    signature=json.dumps(direction,sort_keys=True,ensure_ascii=False)
+    with db.connect() as c:
+        stored={r['paper_id']:json.loads(r['data']) for r in c.execute('SELECT paper_id,data FROM recommendations WHERE direction_id=?',(direction['id'],))}
+    done,todo={},[]
+    for p in papers:
+        item=stored.get(p['id'],{})
+        if (item.get('analysis') or {}).get('title_zh') and item.get('document')==doc(p):done[p['id']]=item['analysis']
+        else:todo.append(p)
+    need={k:direction.get(k) for k in ('name','description','keywords')}
+    gate=asyncio.Semaphore(2)  # 最多两批同时请求，既快又不容易触发限流
+    problems=[]
+    finished=[0]
+
+    async def one(batch):
+        if problems:return
+        blocks='\n\n'.join(f"[{i}] 标题：{p['title']}\n摘要：{(p.get('abstract') or '（来源未提供摘要）')[:2400]}" for i,p in enumerate(batch,1))
+        prompt=('研究需求：'+json.dumps(need,ensure_ascii=False)+'\n\n'+blocks+'\n\n'
+                '逐篇输出 JSON 对象 {"items":[{"i":序号,"title_zh":"标题的中文译名","translation":"摘要的完整、忠实中文翻译，保留数字、缩写和限定条件；没有摘要时为空字符串",'
+                '"reason":"一句话说明这篇对上述研究需求有什么用；关系不大就直说","relevance":0到1的相关性}]}。只输出 JSON，不用 Markdown。')
+        async with gate:
+            if problems:return
+            try:answer=await ai.generate(ai.SYSTEM,prompt,'annotate')
+            except ValueError as exc:problems.append(str(exc));return
+        rows=_annotation_items(answer['text'],len(batch))
+        with db.connect() as c:
+            for i,p in enumerate(batch,1):
+                if i not in rows:continue
+                previous=stored.get(p['id'],{})
+                if previous.get('document')!=doc(p):previous={}
+                old=previous.get('analysis') or {}
+                analysis=old|rows[i]|({'relevance':old['relevance']} if 'relevance' in old else {})
+                item={k:v for k,v in previous.items() if k=='semantic'}|{'profile':signature,'document':doc(p),'created':db.now(),'analysis':analysis}
+                c.execute('INSERT INTO recommendations VALUES (?,?,?) ON CONFLICT(direction_id,paper_id) DO UPDATE SET data=excluded.data',
+                          (direction['id'],p['id'],json.dumps(item,ensure_ascii=False)))
+                done[p['id']]=analysis
+        finished[0]+=len(batch)
+        if progress:progress(f'翻译并写推荐理由 {finished[0]}/{len(todo)}')
+
+    await asyncio.gather(*(one(todo[i:i+ANNOTATE_BATCH]) for i in range(0,len(todo),ANNOTATE_BATCH)))
+    return done,(problems[0] if problems else '')
 
 
 async def refine(direction,progress=None,lookup=None,related=None):
