@@ -419,12 +419,12 @@ async def exa(query, limit):
     return rows,len(rows),[]
 
 
-async def fetch(source, query, *, days=None, limit=60, lower=None, upper=None, venue='', arxiv_query=None):
+async def fetch(source, query, *, days=None, limit=60, lower=None, upper=None, venue='', arxiv_query=None, relevance=False):
     if source=='arxiv':
-        rows,total=await sources.fetch_arxiv(arxiv_query or query,days=days,limit=limit)
+        rows,total=await sources.fetch_arxiv(arxiv_query or query,days=days,limit=limit,relevance=relevance)
         return rows,total,[]
     if source=='openalex':
-        rows,total=await sources.fetch_openalex(query,days=days,limit=limit)
+        rows,total=await sources.fetch_openalex(query,days=days,limit=limit,relevance=relevance)
         return rows,total,[]
     if source in DIRECTORIES:
         return await catalog(source,query,lower,upper,limit)

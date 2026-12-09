@@ -230,3 +230,67 @@ button:focus-visible, a:focus-visible { outline: 3px solid color-mix(in srgb, va
 @media (max-width: 760px) { .lit-layout { grid-template-columns: 1fr; } .lit-canvas, .lit-list { height: 46dvh; } }
 .show-more { display: flex; margin: 4px auto 18px; font-size: 13px; }
 .lit-axis .lit-pivot { stroke: var(--pn-muted-2); stroke-dasharray: 4 4; }
+
+/* ---------- 后台更新论文的提示卡 ---------- */
+.job-banner {
+  display: flex; align-items: center; gap: 14px; margin: 4px 0 20px; padding: 14px 18px; border-radius: 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--pn-accent) 10%, var(--pn-surface)), var(--pn-surface));
+  border: 1px solid color-mix(in srgb, var(--pn-accent) 35%, var(--pn-tint-2));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--pn-accent) 12%, transparent);
+}
+.job-banner-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; flex: none;
+  background: var(--pn-accent); color: var(--pn-surface); }
+.job-banner-text { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.job-banner-text strong { font-size: 15px; color: var(--pn-ink); }
+.job-banner-text span { font-size: 13px; color: var(--pn-muted); }
+.job-banner > button { flex: none; font-size: 13px; }
+.job-progress { height: 4px; border-radius: 4px; background: var(--pn-tint-2); overflow: hidden; margin-top: 4px; }
+.job-progress i { display: block; height: 100%; border-radius: 4px; background: var(--pn-accent); transition: width .4s ease; }
+.job-progress.indeterminate i { width: 35%; animation: job-slide 1.4s ease-in-out infinite; }
+@keyframes job-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .job-progress.indeterminate i { animation: none; width: 100%; opacity: .4; } }
+@media (max-width: 760px) { .job-banner { flex-wrap: wrap; } .job-banner > button { margin-left: 54px; } }
+
+/* ---------- 文献图谱 · 脉络图：左边它引用的，中间本文，右边引用它的 ---------- */
+.lit-flow-wrap { overflow: auto; height: min(64dvh, 640px); min-height: 300px; background: var(--pn-tint-0); border: 1px solid var(--pn-tint-2); border-radius: 12px; padding: 14px 16px; }
+.flow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, .78fr) minmax(0, 1fr); column-gap: 64px; row-gap: 18px; align-items: start; }
+.flow-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
+.flow-line { fill: none; stroke-width: 1.3; opacity: .28; transition: opacity .15s, stroke-width .15s; }
+.flow-line.references { stroke: var(--lit-ref); }
+.flow-line.cited_by { stroke: var(--lit-cite); }
+.flow-line.lit { opacity: .9; stroke-width: 2.2; }
+.flow-col, .flow-center, .flow-related { position: relative; z-index: 1; display: grid; gap: 8px; min-width: 0; }
+.flow-col h4, .flow-related h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin: 0 0 2px; font-size: 14px; color: var(--pn-ink); }
+.flow-col h4 i, .flow-related h4 i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; align-self: center; }
+.flow-col.references h4 i { background: var(--lit-ref); }
+.flow-col.cited_by h4 i { background: var(--lit-cite); }
+.flow-related h4 i { background: var(--lit-rel); }
+.flow-col h4 small, .flow-related h4 small { font-weight: 400; font-size: 12px; color: var(--pn-muted); }
+.flow-center { align-self: center; text-align: center; }
+.flow-center-label { justify-self: center; font-size: 11.5px; font-weight: 650; letter-spacing: 2px; color: var(--pn-muted); }
+.flow-center p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--pn-muted); }
+.flow-card {
+  display: grid; gap: 4px; justify-items: start; text-align: left; width: 100%; padding: 9px 12px; border-radius: 10px;
+  background: var(--pn-surface); border: 1px solid var(--pn-tint-2); border-left: 4px solid var(--pn-tint-3);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--pn-ink) 6%, transparent); cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.flow-card:hover { transform: translateY(-1px); box-shadow: 0 4px 12px color-mix(in srgb, var(--pn-ink) 10%, transparent); }
+.flow-card strong { font-size: 13px; line-height: 1.45; font-weight: 600; color: var(--pn-ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.flow-card small { font-size: 11.5px; color: var(--pn-muted); }
+.flow-card em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--pn-accent-dark); }
+.flow-card.references { border-left-color: var(--lit-ref); }
+.flow-card.cited_by { border-left-color: var(--lit-cite); }
+.flow-card.related { border-left-color: var(--lit-rel); }
+.flow-card.center { border: 0; padding: 16px 18px; background: var(--pn-accent-ink); box-shadow: 0 8px 24px color-mix(in srgb, var(--pn-accent-ink) 28%, transparent); }
+.flow-card.center strong { color: var(--pn-surface); font-size: 15px; -webkit-line-clamp: 4; }
+.flow-card.center small { color: color-mix(in srgb, var(--pn-surface) 75%, transparent); }
+.flow-card.on { outline: 2px solid var(--pn-accent); outline-offset: 1px; }
+.flow-card.near { background: color-mix(in srgb, var(--pn-accent) 8%, var(--pn-surface)); border-color: color-mix(in srgb, var(--pn-accent) 45%, var(--pn-tint-2)); }
+.flow-more { justify-self: start; font-size: 12px; padding: 4px 10px; }
+.flow-empty { margin: 0; font-size: 12.5px; color: var(--pn-muted); }
+.flow-related { grid-column: 1 / -1; margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--pn-tint-3); }
+.flow-related > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+@media (max-width: 900px) {
+  .flow { grid-template-columns: 1fr; }
+  .flow-center { order: -1; }
+}

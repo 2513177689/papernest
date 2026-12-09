@@ -242,7 +242,9 @@
 .study-editor .study-import-note {
   display:flex; align-items:flex-start; gap:8px; padding:7px; border:1px solid var(--pn-tint-2); border-radius:7px; cursor:pointer;
 }
-.study-import-note span { display:grid; min-width:0; gap:3px; overflow-wrap:anywhere; }
+/* 复选框不能吃 style.css 里 input{width:100%} 的宽度，否则笔记文字会被挤到右边一窄条 */
+.study-import-note input[type=checkbox] { width:16px; height:16px; flex:none; margin:3px 0 0; padding:0; accent-color:var(--pn-accent); }
+.study-import-note span { display:grid; flex:1; min-width:0; gap:3px; overflow-wrap:anywhere; text-align:left; }
 .study-import-note small { color:var(--pn-muted); }
 .study-map-footer { padding:8px 12px; color:var(--study-muted); font-size:11px; border-top:1px solid var(--study-line); }
 

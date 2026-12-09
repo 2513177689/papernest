@@ -306,6 +306,25 @@ def test_daily_papers_get_chinese_translation_and_reason_in_batches(client, monk
     assert '上限' in failed['error'] and list(failed['items'])==['zh-1']
 
 
+def test_annotation_retries_papers_the_model_skipped(client, monkeypatch):
+    """模型一批里漏掉某篇（或那篇结果无法解析）时，单独再问一次，不让卡片一直没有译文。"""
+    direction={'id':'daily-retry','name':'检索增强','keywords':['retrieval'],'description':'','sources':['arxiv']}
+    db.put('directions',direction['id'],direction)
+    papers=[sources.make_paper(id=f'rt-{i}',title=f'Retry study {i}',abstract='Abstract.',published=ai.today()) for i in range(4)]
+    for paper in papers:db.put('papers',paper['id'],paper)
+    prompts=[]
+    async def model(system,prompt,task='summary',**kwargs):
+        prompts.append(prompt.count('标题：'))
+        count=prompt.count('标题：')
+        skip={2,3} if count>1 else set()  # 第一次漏掉第 2、3 篇
+        items=[{'i':i,'title_zh':f'重试 {i}','translation':'译文','reason':'有用','relevance':.5} for i in range(1,count+1) if i not in skip]
+        return {'text':json.dumps({'items':items},ensure_ascii=False),'model':'m','provider':'p'}
+    monkeypatch.setattr(ai,'generate',model)
+    result=client.post('/api/daily/annotate',json={'direction_id':direction['id'],'ids':[p['id'] for p in papers]}).json()
+    assert result['error']=='' and sorted(result['items'])==['rt-0','rt-1','rt-2','rt-3']
+    assert prompts==[4,1,1]  # 一批 4 篇，漏掉的 2 篇各补问一次，不会无限重试
+
+
 def test_mindmap_evidence_personal_edits_and_rerun(client, monkeypatch):
     paper=article(client)
     async def model(*args,**kwargs):

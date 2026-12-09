@@ -159,7 +159,7 @@ async def annotate(direction,papers,progress=None):
     problems=[]
     finished=[0]
 
-    async def one(batch):
+    async def one(batch,retry=True):
         if problems:return
         blocks='\n\n'.join(f"[{i}] 标题：{p['title']}\n摘要：{(p.get('abstract') or '（来源未提供摘要）')[:2400]}" for i,p in enumerate(batch,1))
         prompt=('研究需求：'+json.dumps(need,ensure_ascii=False)+'\n\n'+blocks+'\n\n'
@@ -181,8 +181,12 @@ async def annotate(direction,papers,progress=None):
                 c.execute('INSERT INTO recommendations VALUES (?,?,?) ON CONFLICT(direction_id,paper_id) DO UPDATE SET data=excluded.data',
                           (direction['id'],p['id'],json.dumps(item,ensure_ascii=False)))
                 done[p['id']]=analysis
-        finished[0]+=len(batch)
-        if progress:progress(f'翻译并写推荐理由 {finished[0]}/{len(todo)}')
+        # 模型偶尔会漏掉一两篇或给出没法解析的结果：漏掉的单独再问一次
+        missing=[p for i,p in enumerate(batch,1) if i not in rows]
+        if missing and retry:
+            await asyncio.gather(*(one([p],retry=False) for p in missing))
+        finished[0]+=len(batch)-(len(missing) if retry else 0)
+        if progress:progress(f'翻译并写推荐理由 {min(finished[0],len(todo))}/{len(todo)}')
 
     await asyncio.gather(*(one(todo[i:i+ANNOTATE_BATCH]) for i in range(0,len(todo),ANNOTATE_BATCH)))
     return done,(problems[0] if problems else '')

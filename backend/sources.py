@@ -30,8 +30,49 @@ def make_paper(**values):
         saved=False,status='未读',feedback='',collections=[],classic=False,citations=0,summary=None,evidence=[],**{}) | values
 
 
-def merge_paper(paper):
-    """Preserve all user state. DOI/arXiv first; exact title+author/year as fallback."""
+def _title_key(p):
+    return re.sub(r'\W+','',p.get('title','').lower())
+
+
+class _Library:
+    """论文库的查重索引：DOI、arXiv 号、来源编号、标题。整批合并只读一次库，不再每篇都把整个库读一遍。"""
+    def __init__(self):
+        self.rows=[p for p in db.all_rows('papers') if not p.get('study_example')]
+        self.order={}
+        self.index={}
+        for row in self.rows:
+            self.add(row)
+
+    def keys(self,p):
+        out=[('id',p['id'])]
+        out+=[('src',k,v) for k,v in p.get('source_keys',{}).items()]
+        if normalize_doi(p.get('doi')):
+            out.append(('doi',normalize_doi(p.get('doi'))))
+        if p.get('arxiv_id'):
+            out.append(('arxiv',p['arxiv_id']))
+        if len(_title_key(p))>20:
+            out.append(('title',_title_key(p)))
+        return out
+
+    def add(self,row):
+        self.order.setdefault(row['id'],len(self.order))
+        for key in self.keys(row):
+            bucket=self.index.setdefault(key,[])
+            if not any(item is row for item in bucket):
+                bucket.append(row)
+
+    def find(self,paper):
+        candidates=[]
+        for key in self.keys(paper):
+            for row in self.index.get(key,[]):
+                if key[0]=='title' and not set(row.get('authors',[]))&set(paper.get('authors',[])):
+                    continue
+                candidates.append(row)
+        # 和原来逐行扫描一样，多条都能对上时取库里最早的那条
+        return min(candidates,key=lambda row:self.order[row['id']]) if candidates else None
+
+
+def _prepare(paper):
     paper['doi']=normalize_doi(paper.get('doi'))
     paper['arxiv_id']=arxiv_id(paper.get('arxiv_id','') or paper.get('url',''))
     if paper.get('source') and paper.get('url'):
@@ -39,40 +80,58 @@ def merge_paper(paper):
               'status':paper.get('publication_status') or ('预印本' if paper['source']=='arXiv' else '')}
         paper['source_links']=list({(entry['source'],entry['url']):entry
                                    for entry in [base]+paper.get('source_links',[])}.values())
+
+
+def _update(old,paper):
     identities=paper.get('source_keys',{})
-    title=lambda p:re.sub(r'\W+','',p.get('title','').lower())
-    old=next((p for p in db.all_rows('papers') if not p.get('study_example') and (
-        p['id']==paper['id'] or any(p.get('source_keys',{}).get(k)==v for k,v in identities.items()) or
-        (paper['doi'] and normalize_doi(p.get('doi'))==paper['doi']) or
-        (paper['arxiv_id'] and p.get('arxiv_id')==paper['arxiv_id']) or
-        (len(title(paper))>20 and title(paper)==title(p) and
-         (set(p.get('authors',[]))&set(paper.get('authors',[])))))),None)
-    if old:
-        if paper.get('abstract') and paper['abstract']!=old.get('abstract'):
-            old['summary']=None
-        versions=old.get('versions',[])
-        if paper.get('version') and paper['version'] != old.get('version'):
-            versions=(versions+[dict(version=old.get('version',''),pdf_file=old.get('pdf_file',''),
-                pdf_hash=old.get('pdf_hash',''),updated=old.get('updated'))])[-20:]
-        # A downloaded file remains a snapshot; only an explicit download replaces it.
-        for field in ['title','abstract','published','doi','arxiv_id','url','pdf_url','authors','version','venue','openalex_id','kind','fulltext_url']:
-            if paper.get(field) and (field not in {'published'} or len(paper[field])>=len(old.get(field,'') or '')):
-                if field not in {'url','pdf_url'} or not old.get(field):
-                    old[field]=paper[field]
-        if paper.get('publication_status'):
-            old['publication_status']=paper['publication_status']
-        old['source_keys']=old.get('source_keys',{}) | identities
-        historical=old.get('source_links') or ([{'source':old['source'],'url':old['url'],'pdf_url':old.get('pdf_url','')}] if old.get('source') and old.get('url') else [])
-        old['source_links']=list({(item['source'],item['url']):item for item in historical+paper.get('source_links',[])}.values())
-        old['tags']=list(dict.fromkeys(old.get('tags',[])+paper.get('tags',[])))
-        old['citations']=max(old.get('citations',0),paper.get('citations',0))
-        old['sources']=sorted(set(old.get('sources',[old['source']])+[paper['source']]))
-        old['versions']=versions
-        old['updated']=db.now()
-        db.put('papers',old['id'],old)
-        return old,False
-    db.put('papers',paper['id'],paper)
-    return paper,True
+    if paper.get('abstract') and paper['abstract']!=old.get('abstract'):
+        old['summary']=None
+    versions=old.get('versions',[])
+    if paper.get('version') and paper['version'] != old.get('version'):
+        versions=(versions+[dict(version=old.get('version',''),pdf_file=old.get('pdf_file',''),
+            pdf_hash=old.get('pdf_hash',''),updated=old.get('updated'))])[-20:]
+    # A downloaded file remains a snapshot; only an explicit download replaces it.
+    for field in ['title','abstract','published','doi','arxiv_id','url','pdf_url','authors','version','venue','openalex_id','kind','fulltext_url']:
+        if paper.get(field) and (field not in {'published'} or len(paper[field])>=len(old.get(field,'') or '')):
+            if field not in {'url','pdf_url'} or not old.get(field):
+                old[field]=paper[field]
+    if paper.get('publication_status'):
+        old['publication_status']=paper['publication_status']
+    old['source_keys']=old.get('source_keys',{}) | identities
+    historical=old.get('source_links') or ([{'source':old['source'],'url':old['url'],'pdf_url':old.get('pdf_url','')}] if old.get('source') and old.get('url') else [])
+    old['source_links']=list({(item['source'],item['url']):item for item in historical+paper.get('source_links',[])}.values())
+    old['tags']=list(dict.fromkeys(old.get('tags',[])+paper.get('tags',[])))
+    old['citations']=max(old.get('citations',0),paper.get('citations',0))
+    old['sources']=sorted(set(old.get('sources',[old['source']])+[paper['source']]))
+    old['versions']=versions
+    old['updated']=db.now()
+
+
+def merge_papers(papers):
+    """Preserve all user state. DOI/arXiv first; exact title+author/year as fallback.
+    整批合并：读一次库、一个事务写回，返回 [(论文, 是否新加入)]，顺序和传入的一致。"""
+    if not papers:
+        return []
+    library=_Library()
+    results=[];writes={}
+    for paper in papers:
+        _prepare(paper)
+        old=library.find(paper)
+        if old:
+            _update(old,paper)
+            library.add(old)
+            writes[old['id']]=old
+            results.append((old,False))
+        else:
+            library.add(paper)
+            writes[paper['id']]=paper
+            results.append((paper,True))
+    db.put_many('papers',writes.items())
+    return results
+
+
+def merge_paper(paper):
+    return merge_papers([paper])[0]
 
 
 async def request_json(url,params=None,headers=None):
@@ -89,9 +148,9 @@ async def request_json(url,params=None,headers=None):
                 if attempt==2: raise ValueError('来源请求超时，请稍后重试。')
 
 
-async def fetch_arxiv(query='',ids='',days=None,limit=100):
+async def fetch_arxiv(query='',ids='',days=None,limit=100,relevance=False):
     global _last_arxiv
-    params={'max_results':min(limit,200),'sortBy':'submittedDate','sortOrder':'descending'}
+    params={'max_results':min(limit,200),'sortBy':'relevance' if relevance and not ids else 'submittedDate','sortOrder':'descending'}
     if ids: params['id_list']=ids
     else:
         params['search_query']=query or 'cat:cs.AI'
@@ -139,8 +198,8 @@ def from_openalex(w):
         tags=[t['display_name'] for t in w.get('topics',[])[:6]])
 
 
-async def fetch_openalex(query,days=None,limit=100):
-    params={'search':query,'per-page':min(limit,100),'sort':'publication_date:desc'}
+async def fetch_openalex(query,days=None,limit=100,relevance=False):
+    params={'search':query,'per-page':min(limit,100),'sort':'relevance_score:desc' if relevance and query else 'publication_date:desc'}
     filters=['type:article|preprint|review','to_publication_date:'+datetime.now(timezone.utc).strftime('%Y-%m-%d')]
     if days: filters.append('from_publication_date:'+(datetime.now(timezone.utc)-timedelta(days=days)).strftime('%Y-%m-%d'))
     params['filter']=','.join(filters)

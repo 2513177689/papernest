@@ -26,6 +26,8 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -77,6 +79,19 @@ def create_module(identity: Callable[[Request], dict | None], data_dir: str | Pa
     # 宿主统一提供模型时，所有 AI 功能共用它（{name, base_url, api_key, model, protocol}）；不传则沿用按用户配置
     ai.configure_host_llm(llm)
 
+    from .catalog import CLASSICS, COURSES, seed
+    catalog_version = hashlib.sha256(json.dumps([CLASSICS, COURSES], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+    seeded: set[str] = set()
+
+    def ensure_catalog(space: str) -> None:
+        """经典与必读、课程清单：独立运行时建库就写入，嵌入模式下每个用户的数据空间要单独补。"""
+        if space in seeded:
+            return
+        if db.setting('catalog_version', '') != catalog_version:
+            seed()
+            db.set_setting('catalog_version', catalog_version)
+        seeded.add(space)
+
     core.FEATURES.clear()
     core.FEATURES.update(features)
     ready: set[str] = set()
@@ -107,6 +122,7 @@ def create_module(identity: Callable[[Request], dict | None], data_dir: str | Pa
         prepare(space)
         token = db.workspace.set(space)
         try:
+            ensure_catalog(space)
             yield
         finally:
             db.workspace.reset(token)

@@ -1,6 +1,7 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import ReadingMarkdown from './ReadingMarkdown';
 import type {Paper} from './api';
+import {requestAnalysis} from './annotate';
 
 /** 模型常用单个换行分段（“**一句话总结**：…\n**研究问题**：…”），Markdown 会把它们并成一段，这里改成硬换行。 */
 const keepLines = (text: string) => text.replace(/([^\n])\n(?!\n)/g, '$1  \n');
@@ -40,5 +41,35 @@ export function PaperReasons({p}: {p: Paper}) {
   return <div className="reason">
     {ai && <p className="reason-ai"><span>推荐理由</span>{ai}</p>}
     {rules.length > 0 && <p className="reason-rules"><span>{ai ? '规则依据' : '推荐依据'}</span>{rules.join('；')}</p>}
+  </div>;
+}
+
+/**
+ * 卡片正文：中文标题、作者、中文摘要（或 AI 概览 / 原文）、推荐理由。
+ * 每日推荐由页面统一批量翻译；搜论文、经典必读、论文库（lazy）在卡片滚到眼前时才请求，结果合并进来。
+ */
+export function PaperCardBody({p, view, directionId, lazy}: {p: Paper; view: string; directionId: string; lazy: boolean}) {
+  const host = useRef<HTMLDivElement>(null);
+  const [extra, setExtra] = useState<Paper['analysis']>();
+  const analysis = p.analysis?.title_zh ? p.analysis : extra ?? p.analysis;
+  const paper: Paper = analysis === p.analysis ? p : {...p, analysis,
+    reasons: [...(p.reasons ?? []).filter(r => r !== p.analysis?.reason), ...(analysis?.reason ? [analysis.reason] : [])]};
+  useEffect(() => {
+    setExtra(undefined);
+    if (!lazy || p.analysis?.title_zh || !directionId || !host.current) return;
+    let alive = true;
+    const watcher = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      watcher.disconnect();
+      void requestAnalysis(directionId, p.id).then(value => {if (alive && value) setExtra(value);});
+    }, {rootMargin: '200px'});
+    watcher.observe(host.current);
+    return () => {alive = false; watcher.disconnect();};
+  }, [p.id, lazy, directionId, !!p.analysis?.title_zh]);
+  return <div ref={host} className="paper-card-body">
+    {analysis?.title_zh && <div className="paper-title-zh">{analysis.title_zh}</div>}
+    <div className="authors">{p.authors.slice(0, 3).join(' · ')}{p.authors.length > 3 ? ' 等' : ''}</div>
+    <PaperCardText p={paper} view={view}/>
+    <PaperReasons p={paper}/>
   </div>;
 }

@@ -1,5 +1,5 @@
-import {useEffect, useMemo, useRef, useState} from 'react';
-import {GitBranch, List, Network, Plus, RefreshCw, X} from 'lucide-react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {ChartScatter, GitBranch, List, Network, Plus, RefreshCw, Workflow, X} from 'lucide-react';
 import {api, safeUrl} from './api';
 import type {Paper} from './api';
 
@@ -85,13 +85,101 @@ function placeLabels(order: string[], points: Map<string, {x:number; y:number; r
   return shown;
 }
 
+const short = (n?: number) => !n ? '0' : n >= 10000 ? (n / 10000).toFixed(n >= 100000 ? 0 : 1) + ' 万' : String(n);
+const FLOW_LIMIT = 10;
+
+/**
+ * 脉络图：中间是这篇论文，左边是它引用的论文（它的基础），右边是后来引用它的论文（它的影响），
+ * 每篇都是能直接读到标题的卡片，按被引次数排序，用连线连到中间；主题相近的放在下面。
+ * 鼠标移到一篇上，和它互相引用的论文会标出来。
+ */
+function FlowView({graph, kindOf, shown, selected, select}: {
+  graph: Graph; kindOf: Map<string, Kind>; shown: Record<Kind, boolean>; selected: string; select: (id: string) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const cards = useRef(new Map<string, HTMLButtonElement>());
+  const [hover, setHover] = useState('');
+  const [more, setMore] = useState<Partial<Record<Kind, boolean>>>({});
+  const [lines, setLines] = useState<{id: string; kind: Kind; d: string}[]>([]);
+  const sorted = (k: Kind) => shown[k] ? graph.nodes.filter(n => kindOf.get(n.id) === k).sort((a, b) => (b.citations || 0) - (a.citations || 0)) : [];
+  const refs = sorted('references'), cites = sorted('cited_by'), related = sorted('related');
+  const left = more.references ? refs : refs.slice(0, FLOW_LIMIT);
+  const right = more.cited_by ? cites : cites.slice(0, FLOW_LIMIT);
+  const center = graph.nodes.find(n => n.id === graph.center)!;
+  const linked = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const e of graph.edges) if (e.kind === 'links') {
+      if (!map.has(e.from)) map.set(e.from, new Set());
+      if (!map.has(e.to)) map.set(e.to, new Set());
+      map.get(e.from)!.add(e.to); map.get(e.to)!.add(e.from);
+    }
+    return map;
+  }, [graph]);
+  const visibleIds = [...left, ...right].map(n => n.id).join(',');
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const draw = () => {
+      const base = el.getBoundingClientRect(), mid = cards.current.get(center.id)?.getBoundingClientRect();
+      if (!mid || window.matchMedia('(max-width: 900px)').matches) {setLines([]); return;}
+      const y = (r: DOMRect) => r.top + r.height / 2 - base.top;
+      const out: {id: string; kind: Kind; d: string}[] = [];
+      for (const n of left) {
+        const r = cards.current.get(n.id)?.getBoundingClientRect(); if (!r) continue;
+        const x1 = r.right - base.left, x2 = mid.left - base.left, m = (x1 + x2) / 2;
+        out.push({id: n.id, kind: 'references', d: `M${x1} ${y(r)} C${m} ${y(r)} ${m} ${y(mid)} ${x2} ${y(mid)}`});
+      }
+      for (const n of right) {
+        const r = cards.current.get(n.id)?.getBoundingClientRect(); if (!r) continue;
+        const x1 = mid.right - base.left, x2 = r.left - base.left, m = (x1 + x2) / 2;
+        out.push({id: n.id, kind: 'cited_by', d: `M${x1} ${y(mid)} C${m} ${y(mid)} ${m} ${y(r)} ${x2} ${y(r)}`});
+      }
+      setLines(out);
+    };
+    draw();
+    const watcher = new ResizeObserver(draw);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  }, [graph, visibleIds]);
+  const focus = hover || selected;
+  const near = focus && focus !== center.id ? linked.get(focus) ?? new Set<string>() : new Set<string>();
+  const card = (n: Node, kind: Kind | 'center') => <button type="button" key={n.id}
+    ref={el => {if (el) cards.current.set(n.id, el); else cards.current.delete(n.id);}}
+    className={'flow-card ' + kind + (n.id === selected ? ' on' : '') + (near.has(n.id) ? ' near' : '')}
+    onClick={() => select(n.id)} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover('')}>
+    <strong>{n.title}</strong>
+    <small>{surname(n)} · {yearOf(n) || '年份不详'} · 被引 {short(n.citations)}{n.local_id ? ' · 已在论文库' : ''}</small>
+    {near.has(n.id) && <em>{hover ? '和鼠标指着的那篇有引用关系' : '和右侧正在看的那篇有引用关系'}</em>}
+  </button>;
+  const column = (k: Kind, list: Node[], all: Node[], title: string, hint: string) => <section className={'flow-col ' + k}>
+    <h4><i/>{title}<small>{hint} · {all.length} 篇{graph.totals[k] > all.length ? `（共 ${graph.totals[k]} 篇，显示被引最多的）` : ''}</small></h4>
+    {list.map(n => card(n, k))}
+    {all.length > FLOW_LIMIT && <button type="button" className="flow-more" onClick={() => setMore(m => ({...m, [k]: !m[k]}))}>
+      {more[k] ? '收起' : `再显示 ${all.length - FLOW_LIMIT} 篇`}</button>}
+    {!all.length && <p className="flow-empty">{shown[k] ? '没有找到记录' : '已隐藏'}</p>}
+  </section>;
+  return <div className="flow" ref={box}>
+    <svg className="flow-lines" aria-hidden="true">{lines.map(l =>
+      <path key={l.kind + l.id} d={l.d} className={'flow-line ' + l.kind + (focus === l.id || near.has(l.id) ? ' lit' : '')}/>)}</svg>
+    {column('references', left, refs, '它引用的', '这篇论文的基础')}
+    <section className="flow-center">
+      <span className="flow-center-label">本文</span>
+      {card(center, 'center')}
+      <p>← 左边：它站在哪些工作的肩膀上<br/>右边：后来谁沿着它继续做 →</p>
+    </section>
+    {column('cited_by', right, cites, '引用它的', '它带来的影响')}
+    {related.length > 0 && <section className="flow-related"><h4><i/>主题相近<small>OpenAlex 判断研究主题接近，不一定互相引用</small></h4>
+      <div>{related.map(n => card(n, 'related'))}</div></section>}
+  </div>;
+}
+
 export function RelatedPapers({paper, close}: {paper:Paper; close:()=>void}) {
   const [graph, setGraph] = useState<Graph>();
   const [matches, setMatches] = useState<Node[]>();
   const [selected, setSelected] = useState('');
   const [hover, setHover] = useState('');
   const [shown, setShown] = useState<Record<Kind, boolean>>({references:true, cited_by:true, related:true});
-  const [mode, setMode] = useState<'map'|'list'>('map');
+  const [mode, setMode] = useState<'flow'|'map'|'list'>('flow');
   const [zoom, setZoom] = useState(1);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(true);
@@ -157,7 +245,8 @@ export function RelatedPapers({paper, close}: {paper:Paper; close:()=>void}) {
           onClick={() => setShown(s => ({...s, [k]:!s[k]}))}><i/>{labels[k]} <b>{counts(k)}</b>{graph && graph.totals[k] > counts(k) ? <small>/ {graph.totals[k]}</small> : null}</button>)}</div>
       <div className="row">
         <div className="lit-seg" role="group" aria-label="显示方式">
-          <button type="button" aria-pressed={mode === 'map'} onClick={() => setMode('map')}><Network size={14}/>图谱</button>
+          <button type="button" aria-pressed={mode === 'flow'} onClick={() => setMode('flow')} title="左边是它引用的，右边是引用它的"><Workflow size={14}/>脉络</button>
+          <button type="button" aria-pressed={mode === 'map'} onClick={() => setMode('map')} title="横轴发表年份，纵轴被引次数"><ChartScatter size={14}/>时间线</button>
           <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}><List size={14}/>列表</button>
         </div>
         {mode === 'map' && <label className="lit-zoom">缩放 <input type="range" aria-label="图谱缩放" min="1" max="2.4" step=".2" value={zoom} onChange={e => setZoom(Number(e.target.value))}/></label>}
@@ -171,7 +260,8 @@ export function RelatedPapers({paper, close}: {paper:Paper; close:()=>void}) {
     {matches && <div className="graph-details"><strong>{matches.length ? '找到几条可能对应的出版记录，请选一条：' : 'OpenAlex 暂无可确认的记录'}</strong>
       {matches.map(n => <button key={n.id} disabled={busy} onClick={() => load(n.id)}>{n.title} · {n.published.slice(0, 4)} · {n.authors[0]}</button>)}</div>}
     {graph && plot && <div className="lit-layout">
-      {mode === 'map' ? <div className="lit-canvas" tabIndex={0} aria-label="图谱画布：横轴发表年份，纵轴被引次数">
+      {mode === 'flow' ? <div className="lit-flow-wrap"><FlowView graph={graph} kindOf={kindOf} shown={shown} selected={selected} select={setSelected}/></div>
+      : mode === 'map' ? <div className="lit-canvas" tabIndex={0} aria-label="图谱画布：横轴发表年份，纵轴被引次数">
         <svg viewBox={`0 0 ${W} ${H}`} style={{width:100 * zoom + '%'}} role="img" aria-label="文献关系图">
           <g className="lit-axis">
             {plot.ticks.filter((t, i, all) => i === 0 || plot.xYear(t) - plot.xYear(all[i - 1]) >= 34 || i === all.length - 1).map(t => <g key={t}><line x1={plot.xYear(t)} x2={plot.xYear(t)} y1={PAD.top} y2={H - PAD.bottom}/><text x={plot.xYear(t)} y={H - PAD.bottom + 18} textAnchor="middle">{t}</text></g>)}

@@ -45,6 +45,45 @@ def test_embedded_isolation_and_feature_switches():
         core.FEATURES.update(saved)
 
 
+def test_embedded_workspace_gets_classics_and_daily_fetch_is_relevance_sorted(monkeypatch):
+    """嵌入模式下每个用户的数据空间也有经典与必读；每日推荐默认 10 篇，按相关度只取几十篇候选。"""
+    import asyncio
+    from backend import ai, db, discovery, sources
+    from backend.app import new_job, run_job
+    saved = set(core.FEATURES)
+    try:
+        pn = create_module(identity=identity, prefix='/api/pn', features={'library', 'classics', 'directions', 'settings', 'discover'})
+        host = FastAPI()
+        host.include_router(pn.router)
+        pn.install_handlers(host)
+        c = TestClient(host)
+        carol = {'x-user': 'carol-classics'}
+        classics = c.get('/api/pn/papers', params={'view': 'classics', 'mode': 'all'}, headers=carol).json()
+        assert len(classics) >= 20 and all(p['classic'] for p in classics)
+        assert c.get('/api/pn/settings', headers=carol).json()['settings']['daily_limit'] == 10
+        calls = []
+
+        async def fetch(source, query, **kw):
+            calls.append((source, kw.get('limit'), kw.get('relevance')))
+            return [sources.make_paper(title='Retrieval evidence ' + source, source=source, published=ai.today())], 900, []
+        monkeypatch.setattr(discovery, 'fetch', fetch)
+        token = db.workspace.set(pn.space_of('carol-classics'))
+        try:
+            d = dict(id='rel-dir', name='RAG', description='', keywords=['retrieval'], excludes=[], categories=[], sources=['arxiv', 'openalex'])
+            db.put('directions', d['id'], d)
+            job = new_job('每日更新', d['id'])
+            asyncio.run(run_job(job))
+            saved_job = db.get('jobs', job['id'])
+        finally:
+            db.workspace.reset(token)
+        assert saved_job['status'] == 'done', saved_job
+        assert ('arxiv', 60, True) in calls and ('openalex', 40, True) in calls
+        assert any('按相关度取前' in w for w in saved_job['warnings'])
+    finally:
+        core.FEATURES.clear()
+        core.FEATURES.update(saved)
+
+
 def test_host_provided_llm():
     """宿主统一提供模型：不读各用户的服务商设置，密钥不外露，请求发到宿主配置的接口。"""
     import asyncio

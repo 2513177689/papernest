@@ -75,6 +75,23 @@ def test_dedup_preserves_user_state():
     assert not added and merged['id']==p['id'] and merged['saved'] and merged['abstract']=='updated'
 
 
+def test_batch_merge_dedups_against_library_and_within_batch():
+    """整批合并只读一次库：和库里已有的按 arXiv 号 / 标题+作者对上，同一批里重复的也合成一篇。"""
+    old=sources.merge_paper(sources.make_paper(title='Batch merge keeps reading state intact',arxiv_id='2501.00001',
+                                               source='arXiv',saved=True,status='在读'))[0]
+    same_arxiv=sources.make_paper(title='Batch merge keeps reading state intact (v2)',url='https://arxiv.org/abs/2501.00001v2',source='OpenAlex')
+    fresh=sources.make_paper(title='An entirely new paper about batched merging',authors=['Li Lei'],source='arXiv')
+    twin=sources.make_paper(title='An entirely new paper about batched merging',authors=['Li Lei','Han Meimei'],source='OpenAlex')
+    other=sources.make_paper(title='An entirely new paper about batched merging',authors=['Someone Else'],source='OpenAlex')
+    results=sources.merge_papers([same_arxiv,fresh,twin,other])
+    assert [added for _,added in results]==[False,True,False,True]
+    assert results[0][0]['id']==old['id'] and results[0][0]['saved'] and results[0][0]['status']=='在读'
+    assert results[2][0]['id']==results[1][0]['id'] and results[2][0]['sources']==['OpenAlex','arXiv']
+    assert results[3][0]['id']!=results[1][0]['id']
+    assert db.get('papers',results[1][0]['id'])['sources']==['OpenAlex','arXiv']
+    assert sources.merge_papers([])==[]
+
+
 def test_ranking_exclusions_and_feedback():
     direction=dict(id='ranking-test',name='RAG',description='',keywords=['retrieval'],excludes=['medical'])
     p=sources.make_paper(title='Retrieval enhanced language models',source='test')

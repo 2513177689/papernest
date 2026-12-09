@@ -136,7 +136,7 @@ async def search(query, fresh=False):
             if total>len(rows):
                 notices.append(f'仅筛选本次取回的 {len(rows)} / {total} 条，可缩小搜索范围。')
             warnings.extend(discovery.LABELS[source]+'：'+notice for notice in notices)
-            refs.extend(sources.merge_paper(row)[0] for row in rows)
+            refs.extend(item for item,_ in await asyncio.to_thread(sources.merge_papers,rows))
     else:
         refs=db.all_rows('papers')
         if query['scope']=='local':

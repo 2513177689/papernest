@@ -674,7 +674,8 @@ async def run_job(job):
                         fetched+=previous['status']['count']
                         continue
                     try:
-                        limit=200 if source=='arxiv' else 100 if source=='openalex' else 60
+                        # 按相关度取前几十篇就够挑出每日精选；以前按时间取最新的几百篇，又慢又杂
+                        limit=60 if source=='arxiv' else 40 if source=='openalex' else 30
                         days=config['lookback_days']
                         if source in {'arxiv','openalex','pubmed'}:
                             history=next((row for row in daily_lists.snapshots(direction['id'])
@@ -683,16 +684,16 @@ async def run_job(job):
                                 gap=(datetime.fromisoformat(day)-datetime.fromisoformat(history['day'])).days
                                 days=max(days,min(gap+1,30))
                         rows,total,warnings=await discovery.fetch(source,query,days=days,
-                            limit=limit,arxiv_query=query_arxiv)
+                            limit=limit,arxiv_query=query_arxiv,relevance=True)
                         source_ids=set()
-                        for paper in rows:
-                            item,added=sources.merge_paper(paper)
+                        # 整批合并放到线程里做，不卡住其他请求
+                        for item,added in await asyncio.to_thread(sources.merge_papers,rows):
                             source_ids.add(item['id'])
                             job['added']+=int(added)
                         lookup.update(source_ids)
                         fetched+=len(rows)
                         if total>len(rows):
-                            warnings.append(f'本次获取 {len(rows)}/{total} 条候选。')
+                            warnings.append(f'按相关度取前 {len(rows)} 篇（共 {total} 篇符合时间范围）。')
                         warnings=[label+'：'+note for note in warnings]
                         job['warnings'].extend(warnings)
                         status=dict(source=source,label=label,ok=True,count=len(rows),total=total)
@@ -712,8 +713,7 @@ async def run_job(job):
                     job['sources_paused']=bool(source_states and all(not status['retryable'] for status in source_states))
                     raise ValueError('所有论文来源均未成功，已保留上一次可读清单。')
                 try:
-                    for paper in await discovery.similar(direction):
-                        item,_=sources.merge_paper(paper)
+                    for item,_ in await asyncio.to_thread(sources.merge_papers,await discovery.similar(direction)):
                         lookup.add(item['id'])
                         related.add(item['id'])
                 except (ValueError,httpx.HTTPError):
@@ -722,8 +722,8 @@ async def run_job(job):
                     job['warnings']+=await recommend.refine(direction,update,lookup,related)
                 snapshot=daily_lists.publish(direction,day,signature,lookup,source_states,job['warnings'],related)
                 job.update(snapshot_id=snapshot['id'],fetched=fetched)
-                if config.get('auto_annotate') and ai.available('annotate'):  # 每日精选和全部候选：中文译文 + 推荐理由（最多 40 篇，其余打开时补）
-                    wanted=list(dict.fromkeys(row['id'] for key in ('recommended','all') for row in snapshot['lists'][key]))[:40]
+                if config.get('auto_annotate') and ai.available('annotate'):  # 每日精选先翻译、写推荐理由；候选列表打开时只处理正在显示的
+                    wanted=[row['id'] for row in snapshot['lists']['recommended']]
                     _,problem=await recommend.annotate(direction,[p for i in wanted if (p:=db.get('papers',i))],update)
                     if problem:job['warnings'].append('部分论文还没有翻译：'+problem)
                 if config['run_mode']=='local':
